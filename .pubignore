@@ -1,0 +1,32 @@
+# Build and tool output
+build/
+.dart_tool/
+**/build/
+**/.dart_tool/
+**/.gradle/
+**/.cxx/
+**/Pods/
+**/.symlinks/
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
+**/local.properties
+**/GeneratedPluginRegistrant.*
+**/.swiftpm/
+example/ios/Flutter/ephemeral/
+example/android/app/.cxx/
+
+# Local SDK / IDE state
+.fvm/
+**/.fvm/
+.fvmrc
+**/.fvmrc
+.idea/
+**/.idea/
+.vscode/
+**/.vscode/
+*.iml
+**/*.iml
+.DS_Store
+**/.DS_Store
+pubspec.lock
