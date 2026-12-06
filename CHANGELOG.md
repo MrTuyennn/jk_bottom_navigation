@@ -1,3 +1,11 @@
+## 1.0.1
+
+* Custom icons: `NativeTabItem.icon` takes a `NativeTabIcon` built from an `IconData` (`NativeTabIcon.data`) or an SVG (`NativeTabIcon.svgAsset`, `NativeTabIcon.svgString`). Dart rasterises it and both platforms draw it as a tintable template, so the lens recolours it like a built-in icon.
+* `NativeTabItem.selectedIcon`: an optional active-state icon, drawn inside the lens, with `icon` as the inactive one.
+* `NativeTabBar.textStyle`: styles the tab labels (`fontSize`, `fontWeight`, `fontStyle`, `letterSpacing`, `fontFamily`; the colour stays with the bar).
+* `iosSymbol` and `androidIcon` are now optional; one of `icon`, `iosSymbol` or `androidIcon` is required. Existing code keeps working.
+* New dependency: `flutter_svg`.
+
 ## 1.0.0
 
 First stable release.

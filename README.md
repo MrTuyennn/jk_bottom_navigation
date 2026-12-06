@@ -41,7 +41,7 @@ A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for 
 
 ```yaml
 dependencies:
-  jk_bottom_navigation: ^1.0.0
+  jk_bottom_navigation: ^1.0.1
 ```
 
 You don't need to change `AppDelegate` or `MainActivity`. The platform view registers itself, and it works with both `FlutterActivity` and `FlutterFragmentActivity`.
@@ -108,6 +108,7 @@ See [`example/`](example/lib/main.dart) for a complete demo, including a Setting
 | `showSearchButton` | `bool` | `false` | Round search button on the trailing side |
 | `onSearchTap` | `VoidCallback?` | `null` | Search button tapped |
 | `accentColor` | `Color?` | platform | Colour of the selected icon and lens tint |
+| `textStyle` | `TextStyle?` | platform | Label style. Only `fontSize`, `fontWeight`, `fontStyle` (italic), `letterSpacing` and `fontFamily` are used; colour always comes from the bar. `fontFamily` must be a font installed on the platform (iOS family name; Android `sans-serif` / `serif` / `monospace` / `cursive` or a system font). Flutter asset fonts are not visible to the native views. |
 | `height` | `double` | `64` | Bar height. On iOS and Android the widget adds `kNativeTabBarLiftHeadroom` (10) above it for the lens lift. |
 
 ### `NativeTabItem`
@@ -115,9 +116,23 @@ See [`example/`](example/lib/main.dart) for a complete demo, including a Setting
 | Field | Type | Description |
 |---|---|---|
 | `title` | `String` | Label, also used for accessibility |
-| `iosSymbol` | `String` | SF Symbol name, e.g. `bubble.left.fill` |
-| `androidIcon` | `String` | One of `chat`, `call`, `person`, `settings`, `home`, `chart`, `search`, `notifications`, `wallet`, `star` |
+| `icon` | `NativeTabIcon?` | A Flutter-side icon drawn on both platforms: `NativeTabIcon.data(IconData)`, `.svgAsset(name)` or `.svgString(svg)`. Takes precedence over the two fields below. |
+| `selectedIcon` | `NativeTabIcon?` | Active-state icon, drawn inside the lens (the selected tab, or whichever tab the held lens is over). `icon` is then the inactive icon. Defaults to `icon`. Requires `icon`. |
+| `iosSymbol` | `String?` | SF Symbol name, e.g. `bubble.left.fill` (used when `icon` is `null`) |
+| `androidIcon` | `String?` | One of `chat`, `call`, `person`, `settings`, `home`, `chart`, `search`, `notifications`, `wallet`, `star` (used when `icon` is `null`) |
 | `badge` | `int?` | Numeric badge. `null` or `0` hides it; values above 99 show as `99+` |
+
+### Custom icons (`IconData` / SVG)
+
+```dart
+NativeTabItem(title: 'Home', icon: NativeTabIcon.data(Icons.home));            // any icon font
+NativeTabItem(title: 'Map',  icon: NativeTabIcon.svgAsset('assets/map.svg'));  // SVG asset
+NativeTabItem(title: 'Me',   icon: NativeTabIcon.svgString('<svg …/>'));       // SVG markup
+```
+
+Give a `selectedIcon` for an active/inactive pair, for example outline vs filled: `NativeTabItem(title: 'Home', icon: NativeTabIcon.data(Icons.home_outlined), selectedIcon: NativeTabIcon.data(Icons.home))`. The active icon shows inside the lens, so it follows the lens while you drag.
+
+Dart rasterises the icon to a PNG (24 pt × device pixel ratio) and sends it to the native bar, which draws it as a **template**: only the shape (alpha) is used and it is tinted with the bar's colours, so the lens recolours it like a built-in icon. Multi-colour artwork therefore shows as one colour. Icons are re-rasterised when the pixel ratio changes. SVG support comes from `flutter_svg`.
 
 ## How it works
 
@@ -128,9 +143,10 @@ Each bar is a platform view (`jk_bottom_navigation`). Each one has its own `Meth
 | native → Dart | `onTap`, `onPreview` | `int` |
 | native → Dart | `onSearchTap` | — |
 | Dart → native | `setIndex` | `int` |
-| Dart → native | `updateItems` | `List<Map>` |
+| Dart → native | `updateItems` | `List<Map>` (`title`, `iosSymbol`, `androidIcon`, `iconPng`, `selectedIconPng`, `badge`) |
 | Dart → native | `setBadge` | `{index: int, value: int?}` |
 | Dart → native | `setAccent` | `int?` |
+| Dart → native | `setTextStyle` | `{fontSize, fontWeight, italic, letterSpacing, fontFamily}?` |
 | Dart → native | `setOptions` | `{showSearchButton: bool, changePageWhileDragging: bool}` |
 
 The lens formulas (stretch, scale, icon magnification, lift, refraction, the capsule SDF used by the shader) live in `LensPhysics.swift` and `LensPhysics.kt`. Both files are unit-tested.

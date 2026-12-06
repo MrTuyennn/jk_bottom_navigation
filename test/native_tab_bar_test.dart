@@ -1,3 +1,4 @@
+import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,11 @@ const List<NativeTabItem> _items = <NativeTabItem>[
   NativeTabItem(title: 'B', iosSymbol: 'b', androidIcon: 'call', badge: 2),
   NativeTabItem(title: 'C', iosSymbol: 'c', androidIcon: 'person'),
 ];
+
+class IconDataHolder {
+  const IconDataHolder(this.icon);
+  final NativeTabIcon icon;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +65,7 @@ void main() {
     List<NativeTabItem> items = _items,
     int index = 0,
     Color? accent,
+    TextStyle? textStyle,
     bool showSearch = false,
     ValueChanged<int>? onTap,
     ValueChanged<int>? onPreview,
@@ -72,6 +79,7 @@ void main() {
           items: items,
           currentIndex: index,
           accentColor: accent,
+          textStyle: textStyle,
           showSearchButton: showSearch,
           onTap: onTap ?? (_) {},
           onPreview: onPreview,
@@ -161,6 +169,40 @@ void main() {
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  testWidgets('textStyle subset is sent at creation and on change', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(host());
+    expect(creationParams['textStyle'], isNull);
+    captureOutgoing();
+
+    await tester.pumpWidget(
+      host(
+        textStyle: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          fontStyle: FontStyle.italic,
+          letterSpacing: 0.5,
+          fontFamily: 'Menlo',
+          color: Color(0xFFFF0000), // ignored: the bar owns the colour
+        ),
+      ),
+    );
+    expect(sent.single.method, 'setTextStyle');
+    expect(sent.single.arguments, <String, Object?>{
+      'fontSize': 12.0,
+      'fontWeight': 700,
+      'italic': true,
+      'letterSpacing': 0.5,
+      'fontFamily': 'Menlo',
+    });
+
+    sent.clear();
+    await tester.pumpWidget(host());
+    expect(sent.single.method, 'setTextStyle');
+    expect(sent.single.arguments, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('badge-only change sends setBadge', (WidgetTester tester) async {
     await tester.pumpWidget(host());
     captureOutgoing();
@@ -196,6 +238,123 @@ void main() {
     await nativeCalls('onTap', 2);
     expect(taps, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  group('custom icons', () {
+    const String svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 12">'
+        '<rect width="24" height="12" fill="#000"/></svg>';
+
+    /// Icons rasterise asynchronously (SVG compiles in an isolate): wait in
+    /// real time until [done].
+    Future<void> untilRasterised(
+      WidgetTester tester,
+      bool Function() done,
+    ) async {
+      for (int i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+    }
+
+    // PNG signature.
+    const List<int> pngMagic = <int>[0x89, 0x50, 0x4E, 0x47];
+
+    testWidgets('IconData and SVG rasterise to square PNGs', (
+      WidgetTester tester,
+    ) async {
+      await tester.runAsync(() async {
+        for (final NativeTabIcon icon in <NativeTabIcon>[
+          const NativeTabIcon.data(Icons.home),
+          const NativeTabIcon.svgString(svg),
+        ]) {
+          final Uint8List png = await icon.toPng(size: 24, pixelRatio: 3);
+          expect(png.sublist(0, 4), pngMagic);
+          final ByteData d = ByteData.sublistView(png);
+          expect(d.getUint32(16), 72, reason: 'width, px');
+          expect(d.getUint32(20), 72, reason: 'height, px');
+        }
+      });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    test('equality is by value', () {
+      expect(
+        const NativeTabIcon.data(Icons.home),
+        const NativeTabIcon.data(Icons.home),
+      );
+      expect(
+        const NativeTabIcon.data(Icons.home),
+        isNot(const NativeTabIcon.data(Icons.star)),
+      );
+      expect(const NativeTabIcon.svgString(svg), const NativeTabIcon.svgString(svg));
+      expect(
+        const NativeTabIcon.svgAsset('a.svg', package: 'p'),
+        const NativeTabIcon.svgAsset('a.svg', package: 'p'),
+      );
+    });
+
+    test('selectedIcon needs an icon', () {
+      expect(
+        () => NativeTabItem(
+          title: 'x',
+          iosSymbol: 'a',
+          selectedIcon: const NativeTabIcon.data(Icons.home),
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    test('item needs some icon', () {
+      expect(() => NativeTabItem(title: 'x'), throwsAssertionError);
+      expect(
+        const NativeTabItem(title: 'x', icon: NativeTabIcon.data(Icons.home)),
+        isNotNull,
+      );
+    });
+
+    testWidgets('creation params carry iconPng; changing an icon re-sends it', (
+      WidgetTester tester,
+    ) async {
+      List<NativeTabItem> items(IconDataHolder first) => <NativeTabItem>[
+        NativeTabItem(
+          title: 'A',
+          icon: first.icon,
+          selectedIcon: const NativeTabIcon.svgString(svg),
+        ),
+        const NativeTabItem(title: 'B', icon: NativeTabIcon.svgString(svg)),
+        _items[2],
+      ];
+
+      await tester.pumpWidget(
+        host(items: items(const IconDataHolder(NativeTabIcon.data(Icons.home)))),
+      );
+      // Nothing is created until the icons are rasterised.
+      expect(find.byType(UiKitView), findsNothing);
+      await untilRasterised(tester, () => find.byType(UiKitView).evaluate().isNotEmpty);
+      expect(find.byType(UiKitView), findsOneWidget);
+
+      final List<Object?> sentItems = creationParams['items']! as List<Object?>;
+      final Map<Object?, Object?> a = sentItems[0]! as Map<Object?, Object?>;
+      final Map<Object?, Object?> c = sentItems[2]! as Map<Object?, Object?>;
+      expect((a['iconPng']! as Uint8List).sublist(0, 4), pngMagic);
+      expect((a['selectedIconPng']! as Uint8List).sublist(0, 4), pngMagic);
+      expect(
+        (sentItems[1]! as Map<Object?, Object?>)['selectedIconPng'],
+        isNull,
+      );
+      expect(c['iconPng'], isNull);
+      expect(c['androidIcon'], 'person');
+
+      captureOutgoing();
+      await tester.pumpWidget(
+        host(items: items(const IconDataHolder(NativeTabIcon.data(Icons.star)))),
+      );
+      expect(sent, isEmpty, reason: 'waits for the new icon to rasterise');
+      await untilRasterised(tester, () => sent.isNotEmpty);
+      expect(sent.single.method, 'updateItems');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
 
   test('assert on item count', () {
     expect(

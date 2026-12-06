@@ -126,6 +126,10 @@ class NativeTabBarPlatformView(
                 state.accent = TabBarState.argb(call.arguments)
                 result.success(null)
             }
+            "setTextStyle" -> {
+                state.textStyle = TabTextStyle.fromMap(call.arguments)
+                result.success(null)
+            }
             "setOptions" -> {
                 call.argument<Boolean>("showSearchButton")?.let { state.showSearch = it }
                 call.argument<Boolean>("changePageWhileDragging")?.let { state.changePageWhileDragging = it }

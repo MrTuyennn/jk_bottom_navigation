@@ -4,6 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 void main() => runApp(const DemoApp());
 
+const String _personSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+    '<path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4 0-9 2-9 6v2h18v-2c0-4-5-6-9-6z"/>'
+    '</svg>';
+
 class DemoApp extends StatelessWidget {
   const DemoApp({super.key});
 
@@ -43,12 +48,15 @@ class _HomePageState extends State<HomePage> {
       androidIcon: 'chat',
       badge: 3,
     ),
-    NativeTabItem(title: 'Calls', iosSymbol: 'phone.fill', androidIcon: 'call'),
+    // A Flutter IconData, drawn natively on both platforms.
+    // `icon` is the inactive icon; `selectedIcon` shows inside the lens.
     NativeTabItem(
-      title: 'Contacts',
-      iosSymbol: 'person.crop.circle.fill',
-      androidIcon: 'person',
+      title: 'Calls',
+      icon: NativeTabIcon.data(Icons.call_outlined),
+      selectedIcon: NativeTabIcon.data(Icons.call),
     ),
+    // An SVG (from a string here; `NativeTabIcon.svgAsset` loads from assets).
+    NativeTabItem(title: 'Contacts', icon: NativeTabIcon.svgString(_personSvg)),
     NativeTabItem(
       title: 'Settings',
       iosSymbol: 'gearshape.fill',

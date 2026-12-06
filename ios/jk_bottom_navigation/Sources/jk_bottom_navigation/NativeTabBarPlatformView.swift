@@ -64,6 +64,9 @@ final class NativeTabBarPlatformView: NSObject, FlutterPlatformView {
     case "setAccent":
       model.accent = TabBarModel.color(call.arguments)
       result(nil)
+    case "setTextStyle":
+      model.textStyle = TabTextStyle(call.arguments)
+      result(nil)
     case "setOptions":
       if let args = call.arguments as? [String: Any] {
         if let s = args["showSearchButton"] as? Bool { model.showSearch = s }

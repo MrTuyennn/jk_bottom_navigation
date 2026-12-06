@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'jk_bottom_navigation'
-  s.version          = '1.0.0'
+  s.version          = '1.0.1'
   s.summary          = 'Native lens-style bottom tab bar (SwiftUI).'
   s.description      = <<-DESC
 Native lens-style floating bottom tab bar rendered with SwiftUI (Liquid Glass on iOS 26).

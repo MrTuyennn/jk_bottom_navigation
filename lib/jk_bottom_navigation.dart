@@ -3,4 +3,5 @@
 library;
 
 export 'src/native_tab_bar.dart';
+export 'src/native_tab_icon.dart' show NativeTabIcon, kNativeTabBarIconSize;
 export 'src/native_tab_item.dart';

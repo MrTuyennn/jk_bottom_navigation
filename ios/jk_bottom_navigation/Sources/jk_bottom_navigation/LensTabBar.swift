@@ -169,7 +169,7 @@ private struct TabsCapsule: View {
         ZStack(alignment: .topLeading) {
           tabsRow(tabWidth: tabWidth, height: height, x: x, color: Color.primary.opacity(0.78), badges: false)
             .accessibilityElement(children: .contain)
-          tabsRow(tabWidth: tabWidth, height: height, x: x, color: accent, badges: false)
+          tabsRow(tabWidth: tabWidth, height: height, x: x, color: accent, badges: false, active: true)
             .mask(
               Capsule()
                 .frame(width: lensW, height: lensH)
@@ -202,7 +202,9 @@ private struct TabsCapsule: View {
   }
 
   /// One row of tab glyphs. Only the base row (`badges == false`, not masked) carries accessibility.
-  private func tabsRow(tabWidth: CGFloat, height: CGFloat, x: CGFloat, color: Color, badges: Bool) -> some View {
+  private func tabsRow(
+    tabWidth: CGFloat, height: CGFloat, x: CGFloat, color: Color, badges: Bool, active: Bool = false
+  ) -> some View {
     HStack(spacing: 0) {
       ForEach(model.items) { item in
         let dist = x - LensPhysics.center(of: item.id, tabWidth: tabWidth)
@@ -210,6 +212,8 @@ private struct TabsCapsule: View {
           item: item,
           color: color,
           showBadge: badges,
+          active: active,
+          textStyle: model.textStyle,
           iconScale: LensPhysics.iconScale(
             distance: dist, tabWidth: tabWidth, holding: holding, reduceMotion: reduceMotion)
         )
@@ -428,21 +432,38 @@ private struct TabCell: View {
   let item: TabItem
   let color: Color
   let showBadge: Bool
+  /// Inside the lens: draws the item's active icon when it has one.
+  var active: Bool = false
+  let textStyle: TabTextStyle
   let iconScale: CGFloat
 
   var body: some View {
     VStack(spacing: 2) {
-      Image(systemName: item.symbol)
-        .font(.system(size: 20, weight: .semibold))
+      icon
         .frame(height: 26)
         .foregroundStyle(showBadge ? Color.clear : color)
         .overlay(alignment: .topTrailing) { if showBadge { badge } }
         .scaleEffect(iconScale)
       Text(item.title)
-        .font(.system(size: 10, weight: .semibold))
+        .font(textStyle.font)
+        .tracking(textStyle.letterSpacing ?? 0)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .foregroundStyle(showBadge ? Color.clear : color)
+    }
+  }
+
+  @ViewBuilder
+  private var icon: some View {
+    if let image = (active ? item.selectedIconImage : nil) ?? item.iconImage {
+      Image(uiImage: image)
+        .renderingMode(.template)
+        .resizable()
+        .scaledToFit()
+        .frame(width: tabIconSize, height: tabIconSize)
+    } else {
+      Image(systemName: item.symbol)
+        .font(.system(size: 20, weight: .semibold))
     }
   }
 

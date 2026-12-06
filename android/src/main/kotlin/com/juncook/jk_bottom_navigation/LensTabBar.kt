@@ -94,7 +94,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -385,7 +384,7 @@ private fun TabsCapsule(
                         }
                     },
             ) {
-                TabsRow(state.items, colors.onSurfaceVariant, iconScaleAt, badges = false) { index ->
+                TabsRow(state.items, colors.onSurfaceVariant, iconScaleAt, badges = false, textStyle = state.textStyle) { index ->
                     Modifier.clearAndSetSemantics {
                         role = Role.Tab
                         contentDescription = state.items[index].title
@@ -399,12 +398,14 @@ private fun TabsCapsule(
                     activeColor,
                     iconScaleAt,
                     badges = false,
+                    textStyle = state.textStyle,
+                    active = true,
                     modifier = Modifier.drawWithContent {
                         val path = Path().apply { addRoundRect(lensRect()) }
                         clipPath(path) { this@drawWithContent.drawContent() }
                     },
                 )
-                TabsRow(state.items, Color.Transparent, iconScaleAt, badges = true)
+                TabsRow(state.items, Color.Transparent, iconScaleAt, badges = true, textStyle = state.textStyle)
             }
 
             // Rim highlight with a prism-like orange / cyan glint.
@@ -421,6 +422,8 @@ private fun TabsRow(
     color: Color,
     iconScaleAt: (Int) -> Float,
     badges: Boolean,
+    textStyle: TabTextStyle,
+    active: Boolean = false,
     modifier: Modifier = Modifier,
     cellSemantics: ((Int) -> Modifier)? = null,
 ) {
@@ -429,6 +432,8 @@ private fun TabsRow(
             TabGlyph(
                 item = item,
                 color = color,
+                textStyle = textStyle,
+                active = active,
                 iconScale = iconScaleAt(index),
                 badge = if (badges) item.badge?.takeIf { it > 0 } else null,
                 modifier = Modifier
@@ -445,6 +450,8 @@ private fun TabsRow(
 private fun TabGlyph(
     item: TabItemData,
     color: Color,
+    textStyle: TabTextStyle,
+    active: Boolean,
     iconScale: Float,
     badge: Int?,
     modifier: Modifier = Modifier,
@@ -467,13 +474,23 @@ private fun TabGlyph(
                 scaleY = iconScale
             },
         ) {
-            Icon(iconFor(item.icon), contentDescription = null, tint = color)
+            // Active (inside the lens) icon if given, else the single icon.
+            val image = (if (active) item.selectedIconImage else null) ?: item.iconImage
+            if (image != null) {
+                // The PNG is `24 dp × density` px, so it maps 1:1 onto a 24 dp box.
+                Icon(image, contentDescription = null, modifier = Modifier.size(24.dp), tint = color)
+            } else {
+                Icon(iconFor(item.icon), contentDescription = null, tint = color)
+            }
         }
         Text(
             text = item.title,
             color = color,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = textStyle.size,
+            fontWeight = textStyle.weight,
+            fontStyle = textStyle.style,
+            letterSpacing = textStyle.spacing,
+            fontFamily = textStyle.family,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

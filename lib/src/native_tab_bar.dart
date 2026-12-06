@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'native_tab_icon.dart';
 import 'native_tab_item.dart';
 
 /// The platform view type registered by the native side.
@@ -32,6 +33,7 @@ class NativeTabBar extends StatefulWidget {
     this.showSearchButton = false,
     this.onSearchTap,
     this.accentColor,
+    this.textStyle,
     this.height = 64,
   }) : assert(
          items.length >= 2 && items.length <= 5,
@@ -67,6 +69,17 @@ class NativeTabBar extends StatefulWidget {
   /// Tint of the selected tab / lens. Defaults to the platform accent.
   final Color? accentColor;
 
+  /// Style of the tab labels. Only `fontSize`, `fontWeight`, `fontStyle`
+  /// (italic), `letterSpacing` and `fontFamily` are used; unset fields keep the
+  /// platform default (semibold, 10 pt on iOS / 11 sp on Android). The colour
+  /// always comes from the bar (base colour and [accentColor]).
+  ///
+  /// [TextStyle.fontFamily] must name a font installed on the platform (iOS:
+  /// a font family / PostScript name; Android: `sans-serif`, `serif`,
+  /// `monospace`, `cursive` or a system font). Fonts bundled as Flutter assets
+  /// are not visible to the native views.
+  final TextStyle? textStyle;
+
   /// Height of the bar. On iOS / Android the widget adds
   /// [kNativeTabBarLiftHeadroom] of transparent space above it for the lens lift.
   final double height;
@@ -78,18 +91,110 @@ class NativeTabBar extends StatefulWidget {
 class _NativeTabBarState extends State<NativeTabBar> {
   MethodChannel? _channel;
 
+  /// Rasterised custom icons, sent to the native side as template PNGs.
+  /// An empty entry marks an icon that failed to render (native falls back to
+  /// the symbol / key).
+  final Map<NativeTabIcon, Uint8List> _iconPng = <NativeTabIcon, Uint8List>{};
+  double _pixelRatio = 0;
+
   static final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
       <Factory<OneSequenceGestureRecognizer>>{
         Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
       };
 
+  /// The subset of [style] the native labels understand.
+  static Map<String, Object?>? _textStyleMap(TextStyle? style) {
+    if (style == null) return null;
+    return <String, Object?>{
+      'fontSize': style.fontSize,
+      'fontWeight': style.fontWeight?.value,
+      'italic': style.fontStyle == FontStyle.italic,
+      'letterSpacing': style.letterSpacing,
+      'fontFamily': style.fontFamily,
+    };
+  }
+
+  /// Whether every custom icon of [widget.items] has been rasterised.
+  bool get _iconsReady => widget.items.every(
+    (NativeTabItem e) =>
+        (e.icon == null || _iconPng.containsKey(e.icon)) &&
+        (e.selectedIcon == null || _iconPng.containsKey(e.selectedIcon)),
+  );
+
+  List<Map<String, Object?>> get _itemMaps => widget.items
+      .map(
+        (NativeTabItem e) => e.toMap(
+          iconPng: e.icon == null ? null : _iconPng[e.icon],
+          selectedIconPng: e.selectedIcon == null
+              ? null
+              : _iconPng[e.selectedIcon],
+        ),
+      )
+      .toList();
+
   Map<String, Object?> get _creationParams => <String, Object?>{
-    'items': widget.items.map((NativeTabItem e) => e.toMap()).toList(),
+    'items': _itemMaps,
     'index': widget.currentIndex,
     'accentColor': widget.accentColor?.toARGB32(),
+    'textStyle': _textStyleMap(widget.textStyle),
     'showSearchButton': widget.showSearchButton,
     'changePageWhileDragging': widget.changePageWhileDragging,
   };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final double ratio =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        View.maybeOf(context)?.devicePixelRatio ??
+        1;
+    if (ratio == _pixelRatio) return;
+    final bool first = _pixelRatio == 0;
+    _pixelRatio = ratio;
+    // New density: re-rasterise everything (the old PNGs stay in use meanwhile).
+    _syncIcons(all: !first);
+  }
+
+  /// Rasterises the custom icons that are missing (or all of them), then
+  /// rebuilds / pushes the items to the native side.
+  Future<void> _syncIcons({bool all = false}) async {
+    final double ratio = _pixelRatio;
+    final Set<NativeTabIcon> todo = <NativeTabIcon>{
+      for (final NativeTabItem item in widget.items)
+        for (final NativeTabIcon? icon in <NativeTabIcon?>[
+          item.icon,
+          item.selectedIcon,
+        ])
+          if (icon != null && (all || !_iconPng.containsKey(icon))) icon,
+    };
+    if (todo.isEmpty) return;
+    final Map<NativeTabIcon, Uint8List> done = <NativeTabIcon, Uint8List>{};
+    for (final NativeTabIcon icon in todo) {
+      try {
+        done[icon] = await icon.toPng(pixelRatio: ratio);
+      } catch (error, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stack,
+            library: 'jk_bottom_navigation',
+            context: ErrorDescription('while rasterising $icon'),
+          ),
+        );
+        done[icon] = Uint8List(0);
+      }
+    }
+    // A newer density or widget superseded this run.
+    if (!mounted || ratio != _pixelRatio) return;
+    setState(() => _iconPng.addAll(done));
+    _pushItems();
+  }
+
+  /// Sends the full item list once all custom icons are ready.
+  void _pushItems() {
+    if (_channel == null || !_iconsReady) return;
+    _channel!.invokeMethod<void>('updateItems', _itemMaps);
+  }
 
   void _onPlatformViewCreated(int id) {
     final MethodChannel channel = MethodChannel(
@@ -132,11 +237,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
             'value': widget.items[i].badge,
           });
         }
+      } else if (_iconsReady) {
+        _pushItems();
       } else {
-        channel.invokeMethod<void>(
-          'updateItems',
-          widget.items.map((NativeTabItem e) => e.toMap()).toList(),
-        );
+        // New custom icons: rasterise first, `_syncIcons` pushes the items.
+        _syncIcons();
       }
     }
     if (oldWidget.currentIndex != widget.currentIndex) {
@@ -144,6 +249,12 @@ class _NativeTabBarState extends State<NativeTabBar> {
     }
     if (oldWidget.accentColor != widget.accentColor) {
       channel.invokeMethod<void>('setAccent', widget.accentColor?.toARGB32());
+    }
+    if (oldWidget.textStyle != widget.textStyle) {
+      channel.invokeMethod<void>(
+        'setTextStyle',
+        _textStyleMap(widget.textStyle),
+      );
     }
     if (oldWidget.showSearchButton != widget.showSearchButton ||
         oldWidget.changePageWhileDragging != widget.changePageWhileDragging) {
@@ -183,7 +294,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
     final bool native =
         defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.android;
-    final Widget child = switch (defaultTargetPlatform) {
+    // Custom icons are rasterised before the platform view is created, so its
+    // creation params already carry them (a one-frame wait on first build).
+    final Widget child = native && !_iconsReady
+        ? const SizedBox.shrink()
+        : switch (defaultTargetPlatform) {
       TargetPlatform.iOS => UiKitView(
         viewType: kNativeTabBarViewType,
         creationParams: _creationParams,
@@ -234,15 +349,29 @@ class _FallbackNavigationBar extends StatelessWidget {
             height: bar.height,
             selectedIndex: bar.currentIndex,
             indicatorColor: bar.accentColor?.withValues(alpha: 0.2),
+            labelTextStyle: bar.textStyle == null
+                ? null
+                : WidgetStatePropertyAll<TextStyle>(bar.textStyle!),
             onDestinationSelected: bar.onTap,
             destinations: <Widget>[
               for (final NativeTabItem item in bar.items)
                 NavigationDestination(
                   label: item.title,
+                  selectedIcon: item.selectedIcon == null
+                      ? null
+                      : Builder(
+                          builder: (BuildContext context) => item.selectedIcon!
+                              .toWidget(color: IconTheme.of(context).color),
+                        ),
                   icon: Badge.count(
                     count: item.badge ?? 0,
                     isLabelVisible: (item.badge ?? 0) > 0,
-                    child: Icon(_icons[item.androidIcon] ?? Icons.circle),
+                    child: item.icon != null
+                        ? Builder(
+                            builder: (BuildContext context) => item.icon!
+                                .toWidget(color: IconTheme.of(context).color),
+                          )
+                        : Icon(_icons[item.androidIcon] ?? Icons.circle),
                   ),
                 ),
             ],
