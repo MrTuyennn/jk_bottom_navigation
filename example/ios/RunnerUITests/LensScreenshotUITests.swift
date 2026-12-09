@@ -18,7 +18,7 @@ final class LensScreenshotUITests: XCTestCase {
     func point(_ x: CGFloat) -> XCUICoordinate {
       window.coordinate(withNormalizedOffset: CGVector(dx: x / 402, dy: 793 / 874))
     }
-    let chats: CGFloat = 53, calls: CGFloat = 127, contacts: CGFloat = 201, settings: CGFloat = 276
+    let chats: CGFloat = 63, calls: CGFloat = 132, contacts: CGFloat = 201, settings: CGFloat = 339
 
     // Phase 1 (≈4 s): resting state.
     sleep(4)

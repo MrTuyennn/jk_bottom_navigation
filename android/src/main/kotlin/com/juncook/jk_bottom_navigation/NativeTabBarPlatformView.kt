@@ -122,6 +122,11 @@ class NativeTabBarPlatformView(
                 }
                 result.success(null)
             }
+            "setLensColor" -> {
+                state.lensColor = TabBarState.argb(call.arguments)
+                result.success(null)
+            }
+
             "setAccent" -> {
                 state.accent = TabBarState.argb(call.arguments)
                 result.success(null)

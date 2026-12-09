@@ -61,6 +61,9 @@ final class NativeTabBarPlatformView: NSObject, FlutterPlatformView {
         model.items[i].badge = (args["value"] as? NSNumber)?.intValue
       }
       result(nil)
+    case "setLensColor":
+      model.lensColor = TabBarModel.color(call.arguments)
+      result(nil)
     case "setAccent":
       model.accent = TabBarModel.color(call.arguments)
       result(nil)

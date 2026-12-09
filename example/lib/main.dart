@@ -4,11 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 void main() => runApp(const DemoApp());
 
-const String _personSvg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-    '<path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4 0-9 2-9 6v2h18v-2c0-4-5-6-9-6z"/>'
-    '</svg>';
-
 class DemoApp extends StatelessWidget {
   const DemoApp({super.key});
 
@@ -38,33 +33,26 @@ class _HomePageState extends State<HomePage> {
   int _index = 0;
   int? _preview;
   bool _changePageWhileDragging = true;
-  bool _showSearch = true;
-  Color _accent = const Color(0xFF2F80ED);
+  bool _showSearch = false;
+  Color _accent = const Color(0xFFFFAC00);
 
-  List<NativeTabItem> _items = const <NativeTabItem>[
-    NativeTabItem(
-      title: 'Chats',
-      iosSymbol: 'bubble.left.and.bubble.right.fill',
-      androidIcon: 'chat',
-      badge: 3,
-    ),
-    // A Flutter IconData, drawn natively on both platforms.
-    // `icon` is the inactive icon; `selectedIcon` shows inside the lens.
-    NativeTabItem(
-      title: 'Calls',
-      icon: NativeTabIcon.data(Icons.call_outlined),
-      selectedIcon: NativeTabIcon.data(Icons.call),
-    ),
-    // An SVG (from a string here; `NativeTabIcon.svgAsset` loads from assets).
-    NativeTabItem(title: 'Contacts', icon: NativeTabIcon.svgString(_personSvg)),
-    NativeTabItem(
-      title: 'Settings',
-      iosSymbol: 'gearshape.fill',
-      androidIcon: 'settings',
-    ),
+  // The five tabs of the Wikex broker app.
+  List<NativeTabItem> _items = <NativeTabItem>[
+    _tab('Trang chủ', 'home'),
+    _tab('Khách hàng', 'customer'),
+    _tab('CTV', 'collaborator'),
+    _tab('Giao dịch', 'transaction'),
+    _tab('Hoa hồng', 'commission'),
   ];
 
+  static NativeTabItem _tab(String title, String name) => NativeTabItem(
+    title: title,
+    icon: NativeTabIcon.svgAsset('assets/tabs/${name}_inactive.svg'),
+    selectedIcon: NativeTabIcon.svgAsset('assets/tabs/${name}_active.svg'),
+  );
+
   static const List<Color> _accents = <Color>[
+    Color(0xFFFFAC00),
     Color(0xFF2F80ED),
     Color(0xFF34C759),
     Color(0xFFFF9500),
@@ -95,9 +83,10 @@ class _HomePageState extends State<HomePage> {
       body: IndexedStack(
         index: _index,
         children: <Widget>[
-          const _ColorfulList(label: 'Chat', hueOffset: 0),
-          const _ColorfulList(label: 'Call', hueOffset: 90),
-          const _ColorfulList(label: 'Contact', hueOffset: 180),
+          const _ColorfulList(label: 'Home', hueOffset: 0),
+          const _ColorfulList(label: 'Customer', hueOffset: 70),
+          const _ColorfulList(label: 'Partner', hueOffset: 140),
+          const _ColorfulList(label: 'Transaction', hueOffset: 210),
           _SettingsPage(
             changePageWhileDragging: _changePageWhileDragging,
             showSearch: _showSearch,
@@ -118,6 +107,8 @@ class _HomePageState extends State<HomePage> {
           items: _items,
           currentIndex: _index,
           accentColor: _accent,
+          lensColor: const Color(0x247D7F82),
+          textStyle: const TextStyle(fontSize: 10),
           showSearchButton: _showSearch,
           changePageWhileDragging: _changePageWhileDragging,
           onTap: (int i) => setState(() {
@@ -210,7 +201,7 @@ class _SettingsPage extends StatelessWidget {
           onChanged: onShowSearch,
         ),
         ListTile(
-          title: const Text('Chats badge'),
+          title: const Text('First tab badge'),
           subtitle: Text(badge == null ? 'none' : '$badge'),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -104,10 +105,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val LensInset = 4.dp
-private val LensSideInset = 1.dp
+private val LensSideInset = (-8).dp
 
-/** Label margin from each side of the tab cell: the lens inset + room for its round ends. */
-private val LabelInset = LensInset + 6.dp
+/** Space at both ends of the bar, so the wide lens stays inside it. */
+private val BarEndPadding = 12.dp
+
+/** Label margin from each side of the tab cell; small so 5 tabs keep one font size. */
+private val LabelInset = 2.dp
 
 /** Floating capsule tab bar with a draggable lens, plus optional round search button. */
 @Composable
@@ -205,7 +209,8 @@ private fun TabsCapsule(
     BoxWithConstraints(
         modifier = modifier
             .shadow(8.dp, CircleShape, clip = false)
-            .background(colors.surfaceContainer.copy(alpha = 0.95f), CircleShape),
+            .background(colors.surfaceContainer.copy(alpha = 0.95f), CircleShape)
+            .padding(horizontal = BarEndPadding),
     ) {
         val count = state.items.size.coerceAtLeast(1)
         val widthPx = constraints.maxWidth.toFloat()
@@ -247,7 +252,9 @@ private fun TabsCapsule(
             currentOnTap(index)
         }
 
-        val lensColor = state.accent?.let { Color(it).copy(alpha = 0.22f) } ?: colors.secondaryContainer
+        val lensColor = state.lensColor?.let { Color(it) }
+            ?: state.accent?.let { Color(it).copy(alpha = 0.22f) }
+            ?: colors.secondaryContainer
         val activeColor = state.accent?.let { Color(it) } ?: colors.primary
         val s = stretch.value
         val scaleX = lerp(
@@ -390,7 +397,19 @@ private fun TabsCapsule(
                         }
                     },
             ) {
-                TabsRow(state.items, colors.onSurfaceVariant, iconScaleAt, badges = false, textStyle = state.textStyle) { index ->
+                // Hidden inside the lens, so it can't fringe the active icon.
+                val outsideLens = Modifier.drawWithContent {
+                    val path = Path().apply { addRoundRect(lensRect()) }
+                    clipPath(path, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                }
+                TabsRow(
+                    state.items,
+                    colors.onSurfaceVariant,
+                    iconScaleAt,
+                    badges = false,
+                    textStyle = state.textStyle,
+                    modifier = outsideLens,
+                ) { index ->
                     Modifier.clearAndSetSemantics {
                         role = Role.Tab
                         contentDescription = state.items[index].title

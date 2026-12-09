@@ -33,6 +33,7 @@ class NativeTabBar extends StatefulWidget {
     this.showSearchButton = false,
     this.onSearchTap,
     this.accentColor,
+    this.lensColor,
     this.textStyle,
     this.height = 64,
   }) : assert(
@@ -68,6 +69,10 @@ class NativeTabBar extends StatefulWidget {
 
   /// Tint of the selected tab / lens. Defaults to the platform accent.
   final Color? accentColor;
+
+  /// Fill of the lens, used with its own alpha. Defaults to a light tint of
+  /// [accentColor].
+  final Color? lensColor;
 
   /// Style of the tab labels. Only `fontSize`, `fontWeight`, `fontStyle`
   /// (italic), `letterSpacing` and `fontFamily` are used; unset fields keep the
@@ -136,6 +141,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
     'items': _itemMaps,
     'index': widget.currentIndex,
     'accentColor': widget.accentColor?.toARGB32(),
+    'lensColor': widget.lensColor?.toARGB32(),
     'textStyle': _textStyleMap(widget.textStyle),
     'showSearchButton': widget.showSearchButton,
     'changePageWhileDragging': widget.changePageWhileDragging,
@@ -250,6 +256,9 @@ class _NativeTabBarState extends State<NativeTabBar> {
     if (oldWidget.accentColor != widget.accentColor) {
       channel.invokeMethod<void>('setAccent', widget.accentColor?.toARGB32());
     }
+    if (oldWidget.lensColor != widget.lensColor) {
+      channel.invokeMethod<void>('setLensColor', widget.lensColor?.toARGB32());
+    }
     if (oldWidget.textStyle != widget.textStyle) {
       channel.invokeMethod<void>(
         'setTextStyle',
@@ -348,7 +357,8 @@ class _FallbackNavigationBar extends StatelessWidget {
           child: NavigationBar(
             height: bar.height,
             selectedIndex: bar.currentIndex,
-            indicatorColor: bar.accentColor?.withValues(alpha: 0.2),
+            indicatorColor:
+                bar.lensColor ?? bar.accentColor?.withValues(alpha: 0.2),
             labelTextStyle: bar.textStyle == null
                 ? null
                 : WidgetStatePropertyAll<TextStyle>(bar.textStyle!),

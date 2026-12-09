@@ -81,6 +81,9 @@ private struct SearchButton: View {
 }
 
 private struct TabsCapsule: View {
+  /// Space at both ends of the bar, so the wide lens stays inside it.
+  static let endPadding: CGFloat = 12
+
   @ObservedObject var model: TabBarModel
   let reduceMotion: Bool
 
@@ -98,7 +101,7 @@ private struct TabsCapsule: View {
 
   private static let space = "jk_tabs"
   private static let lensInset: CGFloat = 4
-  private static let lensSideInset: CGFloat = 1
+  private static let lensSideInset: CGFloat = -8
 
   private var accent: Color { model.accent ?? .blue }
 
@@ -134,7 +137,7 @@ private struct TabsCapsule: View {
         if #available(iOS 26.0, *), holding {
           GlassEffectContainer {
             Capsule()
-              .fill(accent.opacity(0.06))
+              .fill(model.lensColor?.opacity(0.4) ?? accent.opacity(0.06))
               .glassEffect(.clear.interactive(), in: .capsule)
           }
           .frame(width: lensW, height: lensH)
@@ -169,6 +172,18 @@ private struct TabsCapsule: View {
         // Icons: base colour everywhere, accent colour only inside the lens, badges on top.
         ZStack(alignment: .topLeading) {
           tabsRow(tabWidth: tabWidth, height: height, x: x, color: Color.primary.opacity(0.78), badges: false)
+            // Hidden inside the lens, so it can't fringe the active icon.
+            .mask(
+              ZStack {
+                Rectangle().padding(-Self.endPadding)
+                Capsule()
+                  .frame(width: lensW, height: lensH)
+                  .scaleEffect(x: sx, y: sy)
+                  .position(x: x, y: height / 2 - lift)
+                  .blendMode(.destinationOut)
+              }
+              .compositingGroup()
+            )
             .accessibilityElement(children: .contain)
           tabsRow(tabWidth: tabWidth, height: height, x: x, color: accent, badges: false, active: true)
             .mask(
@@ -193,12 +208,13 @@ private struct TabsCapsule: View {
           .accessibilityHidden(true)
       }
       .coordinateSpace(name: Self.space)
-      .contentShape(Capsule())
+      .contentShape(Capsule().inset(by: -Self.endPadding))
       .gesture(holdGesture(tabWidth: tabWidth, count: count))
       .modifier(SpatialTap(space: Self.space) { px in
         tap(index: LensPhysics.index(at: px, tabWidth: tabWidth, count: count))
       })
     }
+    .padding(.horizontal, Self.endPadding)
     .accessibilityElement(children: .contain)
   }
 
@@ -235,7 +251,7 @@ private struct TabsCapsule: View {
     if #available(iOS 26.0, *), holding {
       Color.clear  // the glass lens above draws the body
     } else {
-      Capsule().fill(accent.opacity(holding ? 0.18 : 0.15))
+      Capsule().fill(model.lensColor ?? accent.opacity(holding ? 0.18 : 0.15))
     }
   }
 
@@ -430,8 +446,8 @@ private struct RimHighlight: View {
 }
 
 private struct TabCell: View {
-  /// Label margin from each side of the tab cell: the lens inset (4) + room for its round ends.
-  private static let labelInset: CGFloat = 10
+  /// Label margin from each side of the tab cell; small so 5 tabs keep one font size.
+  private static let labelInset: CGFloat = 2
 
   let item: TabItem
   let color: Color

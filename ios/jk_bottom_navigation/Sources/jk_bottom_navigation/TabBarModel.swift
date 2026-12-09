@@ -80,6 +80,7 @@ final class TabBarModel: ObservableObject {
   @Published var items: [TabItem]
   @Published var selected: Int
   @Published var accent: Color?
+  @Published var lensColor: Color?
   @Published var textStyle: TabTextStyle
   @Published var showSearch: Bool
   @Published var changePageWhileDragging: Bool
@@ -92,6 +93,7 @@ final class TabBarModel: ObservableObject {
     items = TabBarModel.parseItems(params["items"])
     selected = (params["index"] as? NSNumber)?.intValue ?? 0
     accent = TabBarModel.color(params["accentColor"])
+    lensColor = TabBarModel.color(params["lensColor"])
     textStyle = TabTextStyle(params["textStyle"])
     showSearch = params["showSearchButton"] as? Bool ?? false
     changePageWhileDragging = params["changePageWhileDragging"] as? Bool ?? false

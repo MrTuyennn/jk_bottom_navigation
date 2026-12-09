@@ -1,3 +1,10 @@
+## 1.0.4
+
+* `NativeTabBar.lensColor`: sets the fill of the lens.
+* The inactive icon no longer shows through behind the selected one.
+* Wider lens, a little wider than its tab, with padding at both bar ends.
+* Narrower label margins, so five tabs keep one font size.
+
 ## 1.0.3
 
 * The lens is wider on iOS and Android: its side margin inside each tab is now 1 instead of 4.

@@ -81,6 +81,7 @@ class TabBarState(params: Map<String, Any?>) {
     var items by mutableStateOf(TabItemData.parseList(params["items"]))
     var selected by mutableStateOf((params["index"] as? Number)?.toInt() ?: 0)
     var accent by mutableStateOf(argb(params["accentColor"]))
+    var lensColor by mutableStateOf(argb(params["lensColor"]))
     var textStyle by mutableStateOf(TabTextStyle.fromMap(params["textStyle"]))
     var showSearch by mutableStateOf(params["showSearchButton"] as? Boolean ?: false)
     var changePageWhileDragging by mutableStateOf(params["changePageWhileDragging"] as? Boolean ?: false)

@@ -41,7 +41,7 @@ A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for 
 
 ```yaml
 dependencies:
-  jk_bottom_navigation: ^1.0.3
+  jk_bottom_navigation: ^1.0.4
 ```
 
 You don't need to change `AppDelegate` or `MainActivity`. The platform view registers itself, and it works with both `FlutterActivity` and `FlutterFragmentActivity`.
@@ -108,6 +108,7 @@ See [`example/`](example/lib/main.dart) for a complete demo, including a Setting
 | `showSearchButton` | `bool` | `false` | Round search button on the trailing side |
 | `onSearchTap` | `VoidCallback?` | `null` | Search button tapped |
 | `accentColor` | `Color?` | platform | Colour of the selected icon and lens tint |
+| `lensColor` | `Color?` | accent tint | Fill of the lens, used with its own alpha |
 | `textStyle` | `TextStyle?` | platform | Label style. Only `fontSize`, `fontWeight`, `fontStyle` (italic), `letterSpacing` and `fontFamily` are used; colour always comes from the bar. `fontFamily` must be a font installed on the platform (iOS family name; Android `sans-serif` / `serif` / `monospace` / `cursive` or a system font). Flutter asset fonts are not visible to the native views. |
 | `height` | `double` | `64` | Bar height. On iOS and Android the widget adds `kNativeTabBarLiftHeadroom` (10) above it for the lens lift. |
 
@@ -146,6 +147,7 @@ Each bar is a platform view (`jk_bottom_navigation`). Each one has its own `Meth
 | Dart → native | `updateItems` | `List<Map>` (`title`, `iosSymbol`, `androidIcon`, `iconPng`, `selectedIconPng`, `badge`) |
 | Dart → native | `setBadge` | `{index: int, value: int?}` |
 | Dart → native | `setAccent` | `int?` |
+| Dart → native | `setLensColor` | `int?` |
 | Dart → native | `setTextStyle` | `{fontSize, fontWeight, italic, letterSpacing, fontFamily}?` |
 | Dart → native | `setOptions` | `{showSearchButton: bool, changePageWhileDragging: bool}` |
 
