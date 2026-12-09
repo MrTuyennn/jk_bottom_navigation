@@ -98,6 +98,7 @@ private struct TabsCapsule: View {
 
   private static let space = "jk_tabs"
   private static let lensInset: CGFloat = 4
+  private static let lensSideInset: CGFloat = 1
 
   private var accent: Color { model.accent ?? .blue }
 
@@ -115,7 +116,7 @@ private struct TabsCapsule: View {
       let x = lensX ?? LensPhysics.center(of: model.selected, tabWidth: tabWidth)
       let hold: CGFloat = holding ? 1 : 0
       let lift = LensPhysics.lensLift(holdProgress: hold, reduceMotion: reduceMotion)
-      let lensW = tabWidth - Self.lensInset * 2
+      let lensW = tabWidth - Self.lensSideInset * 2
       let lensH = height - Self.lensInset * 2
       let sx = LensPhysics.lensScaleX(stretch: stretch, holding: holding, reduceMotion: reduceMotion)
       let sy = LensPhysics.lensScaleY(stretch: stretch, holding: holding, reduceMotion: reduceMotion)

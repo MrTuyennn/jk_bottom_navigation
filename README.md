@@ -41,7 +41,7 @@ A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for 
 
 ```yaml
 dependencies:
-  jk_bottom_navigation: ^1.0.2
+  jk_bottom_navigation: ^1.0.3
 ```
 
 You don't need to change `AppDelegate` or `MainActivity`. The platform view registers itself, and it works with both `FlutterActivity` and `FlutterFragmentActivity`.

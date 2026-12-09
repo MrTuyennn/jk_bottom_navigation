@@ -1,3 +1,7 @@
+## 1.0.3
+
+* The lens is wider on iOS and Android: its side margin inside each tab is now 1 instead of 4.
+
 ## 1.0.2
 
 * Fix bug `…`.

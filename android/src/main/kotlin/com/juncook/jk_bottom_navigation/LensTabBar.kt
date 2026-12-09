@@ -104,6 +104,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val LensInset = 4.dp
+private val LensSideInset = 1.dp
 
 /** Label margin from each side of the tab cell: the lens inset + room for its round ends. */
 private val LabelInset = LensInset + 6.dp
@@ -260,9 +261,10 @@ private fun TabsCapsule(
             holdProgress,
         )
         val insetPx = with(density) { LensInset.toPx() }
+        val sideInsetPx = with(density) { LensSideInset.toPx() }
         val heightPx = constraints.maxHeight.toFloat()
         val liftPx = with(density) { LensPhysics.lensLift(holdProgress, reduceMotion).dp.toPx() }
-        val lensW = tabWidth - insetPx * 2
+        val lensW = tabWidth - sideInsetPx * 2
         val lensH = heightPx - insetPx * 2
         val lensShader = remember { if (Build.VERSION.SDK_INT >= 33) LensShader() else null }
         val iconScaleAt: (Int) -> Float = { index ->
@@ -275,12 +277,12 @@ private fun TabsCapsule(
         }
         val lensTransform: Modifier = Modifier
             .graphicsLayer {
-                translationX = lensX.value - tabWidth / 2f + insetPx
+                translationX = lensX.value - tabWidth / 2f + sideInsetPx
                 translationY = insetPx - liftPx
                 this.scaleX = scaleX
                 this.scaleY = scaleY
             }
-            .size(width = tabWidthDp - LensInset * 2, height = heightDp - LensInset * 2)
+            .size(width = tabWidthDp - LensSideInset * 2, height = heightDp - LensInset * 2)
 
         /** Capsule of the (scaled, lifted) lens in this Box's coordinates. */
         fun lensRect(): RoundRect {

@@ -1,6 +1,6 @@
 name: jk_bottom_navigation
 description: "Native floating bottom tab bar with a draggable glass lens: SwiftUI Liquid Glass on iOS, Jetpack Compose with AGSL refraction on Android."
-version: 1.0.2
+version: 1.0.3
 repository: https://github.com/juncook/jk_bottom_navigation
 issue_tracker: https://github.com/juncook/jk_bottom_navigation/issues
 topics:
