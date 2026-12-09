@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -103,6 +104,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val LensInset = 4.dp
+
+/** Label margin from each side of the tab cell: the lens inset + room for its round ends. */
+private val LabelInset = LensInset + 6.dp
 
 /** Floating capsule tab bar with a draggable lens, plus optional round search button. */
 @Composable
@@ -493,6 +497,13 @@ private fun TabGlyph(
             fontFamily = textStyle.family,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            // Keep the label inside the resting lens: long titles shrink, then ellipsize.
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = textStyle.size * 0.8f,
+                maxFontSize = textStyle.size,
+                stepSize = 0.25.sp,
+            ),
+            modifier = Modifier.padding(horizontal = LabelInset),
         )
     }
 }

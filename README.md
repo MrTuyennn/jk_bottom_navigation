@@ -41,7 +41,7 @@ A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for 
 
 ```yaml
 dependencies:
-  jk_bottom_navigation: ^1.0.1
+  jk_bottom_navigation: ^1.0.2
 ```
 
 You don't need to change `AppDelegate` or `MainActivity`. The platform view registers itself, and it works with both `FlutterActivity` and `FlutterFragmentActivity`.
@@ -115,7 +115,7 @@ See [`example/`](example/lib/main.dart) for a complete demo, including a Setting
 
 | Field | Type | Description |
 |---|---|---|
-| `title` | `String` | Label, also used for accessibility |
+| `title` | `String` | Label, also used for accessibility. Keep it short (about 8–10 characters): a longer label shrinks to 80% and is then cut with `…` |
 | `icon` | `NativeTabIcon?` | A Flutter-side icon drawn on both platforms: `NativeTabIcon.data(IconData)`, `.svgAsset(name)` or `.svgString(svg)`. Takes precedence over the two fields below. |
 | `selectedIcon` | `NativeTabIcon?` | Active-state icon, drawn inside the lens (the selected tab, or whichever tab the held lens is over). `icon` is then the inactive icon. Defaults to `icon`. Requires `icon`. |
 | `iosSymbol` | `String?` | SF Symbol name, e.g. `bubble.left.fill` (used when `icon` is `null`) |

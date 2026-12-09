@@ -1,3 +1,7 @@
+## 1.0.2
+
+* Fix bug `…`.
+
 ## 1.0.1
 
 * Custom icons: `NativeTabItem.icon` takes a `NativeTabIcon` built from an `IconData` (`NativeTabIcon.data`) or an SVG (`NativeTabIcon.svgAsset`, `NativeTabIcon.svgString`). Dart rasterises it and both platforms draw it as a tintable template, so the lens recolours it like a built-in icon.

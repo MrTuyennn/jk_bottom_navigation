@@ -429,6 +429,9 @@ private struct RimHighlight: View {
 }
 
 private struct TabCell: View {
+  /// Label margin from each side of the tab cell: the lens inset (4) + room for its round ends.
+  private static let labelInset: CGFloat = 10
+
   let item: TabItem
   let color: Color
   let showBadge: Bool
@@ -448,8 +451,11 @@ private struct TabCell: View {
         .font(textStyle.font)
         .tracking(textStyle.letterSpacing ?? 0)
         .lineLimit(1)
+        .truncationMode(.tail)
         .minimumScaleFactor(0.8)
         .foregroundStyle(showBadge ? Color.clear : color)
+        // Keep the label inside the resting lens: long titles shrink, then truncate.
+        .padding(.horizontal, Self.labelInset)
     }
   }
 
