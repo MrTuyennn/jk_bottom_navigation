@@ -1,3 +1,8 @@
+## 1.0.5
+
+* Fix: the native bar now follows the app's theme (`MaterialApp.themeMode`) instead of only the system setting, on iOS and Android.
+* `NativeTabBar.brightness`: forces a light or dark bar.
+
 ## 1.0.4
 
 * `NativeTabBar.lensColor`: sets the fill of the lens.

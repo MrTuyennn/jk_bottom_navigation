@@ -135,6 +135,10 @@ class NativeTabBarPlatformView(
                 state.textStyle = TabTextStyle.fromMap(call.arguments)
                 result.success(null)
             }
+            "setBrightness" -> {
+                state.dark = call.arguments as? Boolean
+                result.success(null)
+            }
             "setOptions" -> {
                 call.argument<Boolean>("showSearchButton")?.let { state.showSearch = it }
                 call.argument<Boolean>("changePageWhileDragging")?.let { state.changePageWhileDragging = it }

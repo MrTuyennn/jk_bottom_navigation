@@ -35,6 +35,7 @@ class NativeTabBar extends StatefulWidget {
     this.accentColor,
     this.lensColor,
     this.textStyle,
+    this.brightness,
     this.height = 64,
   }) : assert(
          items.length >= 2 && items.length <= 5,
@@ -85,6 +86,13 @@ class NativeTabBar extends StatefulWidget {
   /// are not visible to the native views.
   final TextStyle? textStyle;
 
+  /// Light or dark look of the native bar (iOS and Android).
+  ///
+  /// Defaults to the app's theme, `Theme.of(context).brightness`, so the bar
+  /// follows `MaterialApp.themeMode`. Without a [Theme] above the bar it follows
+  /// the system setting.
+  final Brightness? brightness;
+
   /// Height of the bar. On iOS / Android the widget adds
   /// [kNativeTabBarLiftHeadroom] of transparent space above it for the lens lift.
   final double height;
@@ -101,6 +109,12 @@ class _NativeTabBarState extends State<NativeTabBar> {
   /// the symbol / key).
   final Map<NativeTabIcon, Uint8List> _iconPng = <NativeTabIcon, Uint8List>{};
   double _pixelRatio = 0;
+
+  /// Effective brightness, as last resolved for the native side.
+  bool _dark = false;
+
+  /// Value the platform view was first created with.
+  bool? _creationDark;
 
   static final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
       <Factory<OneSequenceGestureRecognizer>>{
@@ -137,7 +151,26 @@ class _NativeTabBarState extends State<NativeTabBar> {
       )
       .toList();
 
+  /// Resolves [NativeTabBar.brightness] and tells the native side on change.
+  void _syncBrightness() {
+    // `Theme.of` also registers the dependency that re-runs this on a change.
+    final Brightness theme = Theme.of(context).brightness;
+    final bool hasTheme =
+        context.findAncestorWidgetOfExactType<Theme>() != null;
+    final Brightness brightness =
+        widget.brightness ??
+        (hasTheme
+            ? theme
+            : MediaQuery.maybePlatformBrightnessOf(context) ??
+                  Brightness.light);
+    final bool dark = brightness == Brightness.dark;
+    if (dark == _dark) return;
+    _dark = dark;
+    _channel?.invokeMethod<void>('setBrightness', dark);
+  }
+
   Map<String, Object?> get _creationParams => <String, Object?>{
+    'dark': _creationDark ??= _dark,
     'items': _itemMaps,
     'index': widget.currentIndex,
     'accentColor': widget.accentColor?.toARGB32(),
@@ -150,6 +183,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncBrightness();
     final double ratio =
         MediaQuery.maybeDevicePixelRatioOf(context) ??
         View.maybeOf(context)?.devicePixelRatio ??
@@ -208,6 +242,10 @@ class _NativeTabBarState extends State<NativeTabBar> {
     );
     channel.setMethodCallHandler(_handleCall);
     _channel = channel;
+    // The theme may have changed while the view was being created.
+    if (_creationDark != _dark) {
+      channel.invokeMethod<void>('setBrightness', _dark);
+    }
   }
 
   Future<Object?> _handleCall(MethodCall call) async {
@@ -228,6 +266,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
   @override
   void didUpdateWidget(NativeTabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _syncBrightness();
     final MethodChannel? channel = _channel;
     if (channel == null) return;
 

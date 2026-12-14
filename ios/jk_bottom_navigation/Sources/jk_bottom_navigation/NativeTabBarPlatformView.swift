@@ -17,6 +17,7 @@ final class NativeTabBarPlatformView: NSObject, FlutterPlatformView {
     super.init()
 
     host.view.backgroundColor = .clear
+    setDark(params["dark"])
     host.view.frame = frame
     host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     if #available(iOS 16.4, *) {
@@ -42,6 +43,13 @@ final class NativeTabBarPlatformView: NSObject, FlutterPlatformView {
   }
 
   func view() -> UIView { host.view }
+
+  /// Light / dark as chosen by the Flutter app, which may differ from the system.
+  /// Materials, Liquid Glass and `Color.primary` all follow this trait.
+  private func setDark(_ raw: Any?) {
+    guard let dark = raw as? Bool else { return }
+    host.view.overrideUserInterfaceStyle = dark ? .dark : .light
+  }
 
   private func handle(_ call: FlutterMethodCall, result: FlutterResult) {
     switch call.method {
@@ -69,6 +77,9 @@ final class NativeTabBarPlatformView: NSObject, FlutterPlatformView {
       result(nil)
     case "setTextStyle":
       model.textStyle = TabTextStyle(call.arguments)
+      result(nil)
+    case "setBrightness":
+      setDark(call.arguments)
       result(nil)
     case "setOptions":
       if let args = call.arguments as? [String: Any] {

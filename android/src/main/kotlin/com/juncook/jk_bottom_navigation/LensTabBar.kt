@@ -122,7 +122,7 @@ fun LensTabBar(
     onPreview: (Int) -> Unit,
     onSearchTap: () -> Unit,
 ) {
-    MaterialTheme(colorScheme = lensColorScheme()) {
+    MaterialTheme(colorScheme = lensColorScheme(state.dark ?: isSystemInDarkTheme())) {
         val base = LocalViewConfiguration.current
         val slopPx = with(LocalDensity.current) { LensPhysics.TAP_SLOP_DP.dp.toPx() }
         val viewConfiguration = remember(base, slopPx) { LensViewConfiguration(base, slopPx) }
@@ -160,8 +160,7 @@ fun LensTabBar(
 }
 
 @Composable
-private fun lensColorScheme(): ColorScheme {
-    val dark = isSystemInDarkTheme()
+private fun lensColorScheme(dark: Boolean): ColorScheme {
     val context = LocalContext.current
     return when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->

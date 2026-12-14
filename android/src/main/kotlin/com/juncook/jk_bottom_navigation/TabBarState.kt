@@ -83,6 +83,8 @@ class TabBarState(params: Map<String, Any?>) {
     var accent by mutableStateOf(argb(params["accentColor"]))
     var lensColor by mutableStateOf(argb(params["lensColor"]))
     var textStyle by mutableStateOf(TabTextStyle.fromMap(params["textStyle"]))
+    /** Brightness chosen by Dart; `null` follows the system. */
+    var dark by mutableStateOf(params["dark"] as? Boolean)
     var showSearch by mutableStateOf(params["showSearchButton"] as? Boolean ?: false)
     var changePageWhileDragging by mutableStateOf(params["changePageWhileDragging"] as? Boolean ?: false)
 

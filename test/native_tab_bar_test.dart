@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart' show Icons;
+import 'package:material_ui/material_ui.dart' show Icons, Theme, ThemeData;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -201,6 +201,47 @@ void main() {
     await tester.pumpWidget(host());
     expect(sent.single.method, 'setTextStyle');
     expect(sent.single.arguments, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('brightness follows the app theme unless given', (
+    WidgetTester tester,
+  ) async {
+    Widget themed(Brightness theme, {Brightness? brightness}) => Theme(
+      data: ThemeData(brightness: theme),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: NativeTabBar(
+          items: _items,
+          currentIndex: 0,
+          brightness: brightness,
+          onTap: (_) {},
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(themed(Brightness.dark));
+    expect(creationParams['dark'], true);
+    captureOutgoing();
+
+    await tester.pumpWidget(themed(Brightness.light));
+    expect(sent.single.method, 'setBrightness');
+    expect(sent.single.arguments, false);
+
+    sent.clear();
+    await tester.pumpWidget(
+      themed(Brightness.light, brightness: Brightness.dark),
+    );
+    expect(sent.single.method, 'setBrightness');
+    expect(sent.single.arguments, true);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('without a Theme the bar follows the system brightness', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpWidget(host());
+    expect(creationParams['dark'], true);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('badge-only change sends setBadge', (WidgetTester tester) async {
