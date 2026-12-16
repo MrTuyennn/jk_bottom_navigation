@@ -85,6 +85,8 @@ class TabBarState(params: Map<String, Any?>) {
     var textStyle by mutableStateOf(TabTextStyle.fromMap(params["textStyle"]))
     /** Brightness chosen by Dart; `null` follows the system. */
     var dark by mutableStateOf(params["dark"] as? Boolean)
+    /** Whether Flutter frosts and refracts the page behind this view, so the bar can be glass. */
+    var backdrop by mutableStateOf(params["backdrop"] as? Boolean ?: false)
     var showSearch by mutableStateOf(params["showSearchButton"] as? Boolean ?: false)
     var changePageWhileDragging by mutableStateOf(params["changePageWhileDragging"] as? Boolean ?: false)
 

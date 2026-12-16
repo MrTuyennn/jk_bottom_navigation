@@ -1,115 +1,212 @@
 package com.juncook.jk_bottom_navigation
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
+
+/** An axis-aligned rectangle. Plain Kotlin, so the formulas run in JVM unit tests. */
+data class Box2(val left: Float, val top: Float, val width: Float, val height: Float) {
+    val right: Float get() = left + width
+    val bottom: Float get() = top + height
+    val midX: Float get() = left + width / 2f
+    val midY: Float get() = top + height / 2f
+}
+
+data class Point2(val x: Float, val y: Float)
 
 /**
- * Pure formulas for the lens behaviour. Mirrors `LensPhysics.swift` on iOS.
- * Distances are in any consistent unit (px in the UI); velocities are in dp/s.
+ * Pure formulas for the lens behaviour. Mirrors `LensPhysics.swift` on iOS: lengths are in dp
+ * (= pt on iOS) unless a function says it takes any consistent unit.
  */
 object LensPhysics {
-    /** Long-press duration (ms) before the lens is "held". */
-    const val LONG_PRESS_MS = 250L
+    /** Movement (dp) that still counts as a tap. */
+    const val TAP_SLOP = 8f
 
-    /** Movement (dp) before the long press that still counts as a tap. */
-    const val TAP_SLOP_DP = 8f
+    /** Spring for the release / tap settle: high damping, so no toy-like bounce. */
+    const val SETTLE_DAMPING = 0.86f
+    const val SETTLE_RESPONSE = 0.26f
 
-    /** Spring damping ratio for tap / release (bouncy). */
-    const val SPRING_DAMPING = 0.58f
+    /** Spring for the pill turning into glass under the finger. */
+    const val LIFT_DAMPING = 0.9f
+    const val LIFT_RESPONSE = 0.24f
 
-    /** Spring stiffness for tap / release. */
-    const val SPRING_STIFFNESS = 380f
+    /** How long (ms) a lens sent to another tab by a tap stays glass before it lands as the pill. */
+    const val TRAVEL_MS = 240L
 
-    const val HOLD_SCALE_X = 1.16f
-    const val HOLD_SCALE_Y = 1.12f
+    /** The lens eases to the first touch for this long (ms); after that it follows 1:1. */
+    const val GLIDE_MS = 180L
 
-    /** Velocity (dp/s) giving full stretch. */
-    const val MAX_STRETCH_VELOCITY = 1200f
+    const val BAR_PRESS_SCALE = 1.04f
 
-    /** stretch = clamp(|vx| / 1200, 0, 1). Always 0 when [reduceMotion]. */
-    fun stretch(velocityX: Float, reduceMotion: Boolean = false): Float =
-        if (reduceMotion) 0f else (abs(velocityX) / MAX_STRETCH_VELOCITY).coerceIn(0f, 1f)
+    /** Underdamped, so the bar overshoots a little on the way up and on the way back. */
+    const val BAR_BOUNCE_RESPONSE = 0.27f
+    const val BAR_BOUNCE_DAMPING = 0.55f
 
-    /** Horizontal lens scale: hold scale × (1 + stretch·0.55). */
-    fun lensScaleX(stretch: Float, holding: Boolean, reduceMotion: Boolean = false): Float {
-        if (reduceMotion) return 1f
-        val base = if (holding) HOLD_SCALE_X else 1f
-        return base * (1f + stretch * 0.55f)
+    /** Shortest time (ms) the bar stays swollen, so that even a very quick tap shows the bounce. */
+    const val BAR_MIN_PRESS_MS = 120L
+
+    // Geometry
+
+    const val REST_EXTRA_WIDTH = 19f
+    const val REST_INSET = 5f
+    const val HELD_EXTRA_WIDTH = 32f
+    const val HELD_EXTRA_HEIGHT = 8f
+
+    /** Magnification of the bar's content inside the lens, around the lens centre. */
+    const val CONTENT_MAGNIFICATION = 1.22f
+
+    /** How far (in tabs) the lens may be pulled past the end tabs. */
+    const val MAX_OVERSCROLL = 0.08f
+
+    /** Space (dp) the view keeps around the bar for the held lens and the swell. */
+    const val LIFT_HEADROOM = 10f
+    const val SIDE_ROOM = 20f
+    const val BOTTOM_ROOM = 12f
+
+    /** Gap (dp) between the bar and the round action button. */
+    const val ACTION_GAP = 13f
+
+    /** Space (dp) at both ends of the bar, so the wide lens stays inside it. */
+    const val BAR_END_PADDING = 14f
+
+    // Refraction at the rim
+
+    const val REFRACTION_SLOPE = 0.5f
+    const val REFRACTION_MAX_SHIFT = 3.67f
+
+    /** Width (dp) of the two ends of the lens where glyphs are pulled sideways and fringed. */
+    const val END_BAND = 7.3f
+    const val END_STRETCH = 2f
+
+    /** At rest the accent colour stops this far short of the pill's sides. */
+    const val REST_CONTENT_INSET = 6f
+
+    /** Offset (dp) of the orange / cyan dispersion copies in the end band. */
+    const val DISPERSION_OFFSET = 2.2f
+
+    /** Stiffness of a unit-mass spring with the given SwiftUI-style response (seconds). */
+    fun stiffness(response: Float): Float {
+        val w = 2f * PI.toFloat() / response
+        return w * w
     }
 
-    /** Vertical lens scale: hold scale / (1 + stretch·0.18). */
-    fun lensScaleY(stretch: Float, holding: Boolean, reduceMotion: Boolean = false): Float {
-        if (reduceMotion) return 1f
-        val base = if (holding) HOLD_SCALE_Y else 1f
-        return base / (1f + stretch * 0.18f)
-    }
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
-    /** iconScale = 1 + k·max(0, 1 − dist/(tabWidth·0.9)); k = 0.32 held, 0.08 otherwise. */
-    fun iconScale(distance: Float, tabWidth: Float, holding: Boolean, reduceMotion: Boolean = false): Float {
-        if (reduceMotion || tabWidth <= 0f) return 1f
-        val k = if (holding) 0.32f else 0.08f
-        return 1f + k * max(0f, 1f - abs(distance) / (tabWidth * 0.9f))
-    }
+    /** Lens width in dp; [hold] goes from 0 (resting pill) to 1 (held glass). */
+    fun lensWidth(tabWidth: Float, hold: Float): Float =
+        tabWidth + lerp(REST_EXTRA_WIDTH, HELD_EXTRA_WIDTH, hold.coerceIn(0f, 1f))
 
-    /** Centre x of tab [index]. */
+    /** Lens height in dp. */
+    fun lensHeight(barHeight: Float, hold: Float): Float =
+        max(lerp(barHeight - REST_INSET * 2, barHeight + HELD_EXTRA_HEIGHT, hold.coerceIn(0f, 1f)), 0f)
+
+    fun magnification(hold: Float): Float = lerp(1f, CONTENT_MAGNIFICATION, hold.coerceIn(0f, 1f))
+
+    /** Centre x of tab [index]. Any unit. */
     fun center(index: Int, tabWidth: Float): Float = (index + 0.5f) * tabWidth
 
-    /** Clamps the lens centre so the lens stays inside the bar. */
+    /** Limits the lens centre to the tabs, with a short rubber band past both ends. Any unit. */
     fun clampLens(x: Float, tabWidth: Float, count: Int): Float {
         if (count <= 0) return 0f
         val lo = tabWidth / 2f
         val hi = tabWidth * count - tabWidth / 2f
-        return min(max(x, lo), hi)
+        val limit = tabWidth * MAX_OVERSCROLL
+        if (x < lo) return lo - min((lo - x) * 0.25f, limit)
+        if (x > hi) return hi + min((x - hi) * 0.25f, limit)
+        return x
     }
 
-    /** Tab index under [x]. */
+    /** Tab index under [x]. Any unit. */
     fun indexAt(x: Float, tabWidth: Float, count: Int): Int {
         if (count <= 0 || tabWidth <= 0f) return 0
         return floor(x / tabWidth).toInt().coerceIn(0, count - 1)
     }
 
-    // Glass
+    fun isTap(distance: Float): Boolean = distance < TAP_SLOP
 
-    /** Empty space (dp) above the bar so the lifted lens can rise over its top edge. */
-    const val LIFT_HEADROOM_DP = 10f
+    /** Whether moving the lens from [from] to [to] is a trip to another tab, which it makes as glass. */
+    fun isTravel(from: Float, to: Float, tabWidth: Float): Boolean = abs(to - from) > tabWidth / 2f
 
-    /** How far (dp) the held lens rises. */
-    const val MAX_LIFT_DP = 5f
+    /** Scale of the bar (not the action button); [press] is the value of the bounce spring. */
+    fun barScale(press: Float, reduceMotion: Boolean = false): Float =
+        if (reduceMotion) 1f else 1f + (BAR_PRESS_SCALE - 1f) * press
 
-    /** Lens lift: 5dp × hold progress (0 with reduce motion). */
-    fun lensLift(holdProgress: Float, reduceMotion: Boolean = false): Float =
-        if (reduceMotion) 0f else MAX_LIFT_DP * holdProgress.coerceIn(0f, 1f)
+    // Bent bar edge. All lengths below are in dp.
 
-    /** Max refraction displacement (dp) at the rim: hold · (10 + 6·stretch). 0 with reduce motion. */
-    fun refraction(holdProgress: Float, stretch: Float, reduceMotion: Boolean = false): Float =
-        if (reduceMotion) 0f else holdProgress.coerceIn(0f, 1f) * (10f + 6f * stretch.coerceIn(0f, 1f))
+    /** How far outwards the lens samples at [depth] inside its rim. */
+    fun refractionShift(depth: Float): Float = min(max(depth, 0f) * REFRACTION_SLOPE, REFRACTION_MAX_SHIFT)
 
-    /** Relative red/blue split of the refraction (chromatic dispersion): 0.12 · hold. */
-    fun dispersion(holdProgress: Float): Float = 0.12f * holdProgress.coerceIn(0f, 1f)
+    /** Signed distance from (x, y) to the capsule filling [rect] (wider than tall). Negative inside. */
+    fun capsuleSdf(x: Float, y: Float, rect: Box2): Float {
+        val r = rect.height / 2f
+        val dx = abs(x - rect.midX) - (rect.width / 2f - r)
+        val dy = abs(y - rect.midY)
+        return hypot(max(dx, 0f), dy) - r
+    }
 
-    /** Rim highlight opacity: 0.3 at rest → 1 while held. */
-    fun rimStrength(holdProgress: Float): Float = 0.3f + 0.7f * holdProgress.coerceIn(0f, 1f)
+    private class Ray(val x: Float, val y: Float, val nx: Float, val ny: Float)
 
     /**
-     * Signed distance from (qx, qy) — relative to the lens centre — to a horizontal capsule with
-     * the given half size. Negative inside. Same formula as the AGSL / Metal shaders.
+     * Where the outline of [bar] appears when seen through the held [lens]: the points of the lens
+     * whose refracted sample falls on the bar's edge. One polyline per continuous piece.
      */
-    fun capsuleSdf(qx: Float, qy: Float, halfWidth: Float, halfHeight: Float): Float {
-        val r = halfHeight
-        val dx = abs(qx) - (halfWidth - r)
-        val dy = abs(qy) - (halfHeight - r)
-        val outside = kotlin.math.hypot(max(dx, 0f), max(dy, 0f))
-        return outside + min(max(dx, dy), 0f) - r
-    }
+    fun bentOutline(lens: Box2, bar: Box2, steps: Int = 40): List<List<Point2>> {
+        val r = lens.height / 2f
+        if (r <= 0f || lens.width < lens.height || bar.width <= 0f || bar.height <= 0f || steps <= 0) {
+            return emptyList()
+        }
 
-    /** Refraction profile used by the shaders: (1 − depth)², depth = 0 at the rim, 1 at the core. */
-    fun edgeBend(depth: Float): Float {
-        val d = depth.coerceIn(0f, 1f)
-        return (1f - d) * (1f - d)
-    }
+        // Rays going out from the lens's spine, in order around its outline.
+        val rays = ArrayList<Ray>(steps * 4 + 1)
+        val left = lens.left + r
+        val right = lens.right - r
+        val pi = PI.toFloat()
+        for (i in 0 until steps) rays.add(Ray(left + (right - left) * i / steps, lens.midY, 0f, -1f))
+        for (i in 0 until steps) {
+            val a = -pi / 2 + pi * i / steps
+            rays.add(Ray(right, lens.midY, cos(a), sin(a)))
+        }
+        for (i in 0 until steps) rays.add(Ray(right - (right - left) * i / steps, lens.midY, 0f, 1f))
+        for (i in 0..steps) {
+            val a = pi / 2 + pi * i / steps
+            rays.add(Ray(left, lens.midY, cos(a), sin(a)))
+        }
 
-    /** Whether a gesture that moved [distanceDp] before the long press is a tap. */
-    fun isTap(distanceDp: Float): Boolean = distanceDp < TAP_SLOP_DP
+        val pieces = ArrayList<List<Point2>>()
+        var piece = ArrayList<Point2>()
+        var startsOnEdge = false
+        for ((i, ray) in rays.withIndex()) {
+            // Distance to the bar's edge of what is seen at `depth` inside the rim along the ray.
+            fun seen(depth: Float): Float {
+                val rho = r - depth + refractionShift(depth)
+                return capsuleSdf(ray.x + ray.nx * rho, ray.y + ray.ny * rho, bar)
+            }
+            if (!(seen(r) < 0f && seen(0f) > 0f)) {
+                if (piece.size > 1) pieces.add(piece)
+                piece = ArrayList()
+                continue
+            }
+            var lo = 0f
+            var hi = r
+            repeat(14) {
+                val mid = (lo + hi) / 2f
+                if (seen(mid) > 0f) lo = mid else hi = mid
+            }
+            if (i == 0) startsOnEdge = true
+            val rho = r - lo
+            piece.add(Point2(ray.x + ray.nx * rho, ray.y + ray.ny * rho))
+        }
+        // The outline is a loop: a piece running over the starting ray is one, not two.
+        if (startsOnEdge && piece.size > 1 && pieces.isNotEmpty()) {
+            pieces[0] = piece.dropLast(1) + pieces[0]
+        } else if (piece.size > 1) {
+            pieces.add(piece)
+        }
+        return pieces
+    }
 }

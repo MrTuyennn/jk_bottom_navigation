@@ -1,9 +1,9 @@
 # jk_bottom_navigation
 
-A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for iOS. You can tap a tab, or long-press and drag a glass lens across the tabs.
+A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for iOS. You can tap a tab, or press and drag a glass lens across the tabs.
 
 - **iOS**: SwiftUI in a `UiKitView`. iOS 26 uses Liquid Glass; iOS 15–25 use `.ultraThinMaterial`.
-- **Android**: Jetpack Compose (Material 3) in an `AndroidView`. Android 13+ adds an AGSL refraction shader.
+- **Android**: Jetpack Compose (Material 3) in an `AndroidView`. With Impeller, the bar is frosted and the lens refracts the Flutter content behind it.
 - **Other platforms**: Flutter's `NavigationBar`.
 
 | | iOS 26 | Android |
@@ -14,34 +14,35 @@ A native, floating **"lens" tab bar** for Flutter, in the style of Telegram for 
 
 ## Features
 
-- **Tap**: the lens springs over to the tab with a bounce, and `onTap` fires.
-- **Hold for 0.25 s**: the lens grows (1.16× wide, 1.12× tall), lifts 5 pt over the bar's top edge, and you feel a haptic.
+- **Tap**: the lens glides to the tab as glass, lands as the selection pill, and `onTap` fires.
+- **Press**: the glass lens appears as soon as your finger lands, a little larger than a tab and taller than the bar, and the bar swells with a bounce.
 - **Drag**:
   - The lens follows your finger and stays inside the bar.
-  - It stretches with speed, and the icon under it magnifies.
+  - Icons and labels magnify inside it.
   - Crossing into a new tab gives a haptic and calls `onPreview`. With `changePageWhileDragging: true`, `onTap` also fires straight away.
 - **Release**: the lens springs to the centre of the tab, and `onTap` fires.
-- **Glass look while held**:
+- **Glass look while the lens is up**:
 
   | Effect | iOS | Android |
   |---|---|---|
   | Accent colour only where an icon or label is *inside* the lens | ✓ | ✓ |
   | Thin rim highlight with an orange / cyan prism glint | ✓ | ✓ |
   | Chromatic dispersion where icons cross the rim | ✓ (colour-shifted copies) | ✓ (shader) |
-  | Refraction: content bends and is squeezed near the rim | — | Android 13+ (AGSL `RuntimeShader`) |
-  | Liquid Glass lens body | iOS 26+ | — |
+  | The bar's edges bend where the lens crosses them | ✓ | ✓ |
+  | The Flutter content behind the lens is refracted | ✓ (Metal) | ✓ with Impeller (fragment shader) |
+  | Glass bar | Liquid Glass on iOS 26+, material on 15–25 | Frosted with Impeller, opaque without |
 
 - Numeric badges, an optional round search button, and an accent colour.
 - **Accessibility**:
   - Every tab exposes its label, badge and selected state to VoiceOver and TalkBack.
-  - Reduce Motion (iOS) or animator scale 0 (Android) turns off stretch, magnification, lift and refraction.
-- Light and dark mode follow the system.
+  - Reduce Motion (iOS) or animator scale 0 (Android) tones down the lens effects. On iOS, Reduce Motion and Reduce Transparency also turn off refraction.
+- Light and dark mode follow the app theme, or `brightness` if you set it.
 
 ## Installation
 
 ```yaml
 dependencies:
-  jk_bottom_navigation: ^1.0.5
+  jk_bottom_navigation: ^1.0.6
 ```
 
 You don't need to change `AppDelegate` or `MainActivity`. The platform view registers itself, and it works with both `FlutterActivity` and `FlutterFragmentActivity`.
@@ -144,25 +145,26 @@ Each bar is a platform view (`jk_bottom_navigation`). Each one has its own `Meth
 |---|---|---|
 | native → Dart | `onTap`, `onPreview` | `int` |
 | native → Dart | `onSearchTap` | — |
+| native → Dart | `onLens` (Android) | 9 doubles: bar rect, lens rect, hold progress |
 | Dart → native | `setIndex` | `int` |
 | Dart → native | `updateItems` | `List<Map>` (`title`, `iosSymbol`, `androidIcon`, `iconPng`, `selectedIconPng`, `badge`) |
 | Dart → native | `setBadge` | `{index: int, value: int?}` |
 | Dart → native | `setAccent` | `int?` |
 | Dart → native | `setBrightness` | `bool` (dark) |
+| Dart → native | `setBackdrop` (Android) | `bool`: Flutter draws the frost and refraction under the bar |
 | Dart → native | `setLensColor` | `int?` |
 | Dart → native | `setTextStyle` | `{fontSize, fontWeight, italic, letterSpacing, fontFamily}?` |
 | Dart → native | `setOptions` | `{showSearchButton: bool, changePageWhileDragging: bool}` |
 
-The lens formulas (stretch, scale, icon magnification, lift, refraction, the capsule SDF used by the shader) live in `LensPhysics.swift` and `LensPhysics.kt`. Both files are unit-tested.
+The lens formulas live in `LensPhysics.swift` and `LensPhysics.kt`, and both files are unit-tested. Refraction is drawn by `LensRefraction.swift` on iOS (a Metal shader compiled at runtime, so apps don't need the Metal Toolchain to build) and by `shaders/lens_refraction.frag` on Android.
 
 ## Known limitations
 
-- **iOS refraction:**
-  - iOS has no true refraction. The plugin deliberately ships no Metal shader, because Xcode 26 and later no longer bundle the Metal Toolchain, and an app that pulls in a `.metal` file would fail to build.
-  - System Liquid Glass also frosts whatever it covers, so on iOS the glass lens sits *behind* the icons to keep them sharp.
-- **Android blur:** the bar is not blurred. A Compose view can't sample the Flutter content beneath it, so the bar uses a 95%-opaque `surfaceContainer` with a shadow. Refraction needs Android 13 (API 33).
+- **iOS refraction** reads the frame from Flutter's Metal layer, which is an engine implementation detail and not a public API. A future Flutter release can break it; the lens then falls back to a drawn highlight.
+- **Android frost and refraction** are drawn by Flutter under the native bar and need Impeller (`ImageFilter.isShaderFilterSupported`). Without it the bar is 95% opaque and the lens is clear. The search button is always opaque.
+- **Platform views behind the bar** (maps, web views) are not part of the Flutter frame, so they are not refracted.
 - **No scroll minimise:** the bar doesn't shrink on scroll the way a native `UITabBar` does, because it can't observe Flutter scroll views.
-- **Touches:** the 10 pt headroom above the bar is transparent, but it belongs to the platform view and takes touches. The bar uses an `EagerGestureRecognizer`, so it claims every touch that starts inside its bounds.
+- **Touches:** the native view extends past the bar (10 pt above, 20 pt on each side, 12 pt below) so the lens has room to draw. The 10 pt headroom is part of the widget and takes touches. The bar uses an `EagerGestureRecognizer`, so it claims every touch that starts inside its bounds.
 - **Selection:** the native side selects a tab as soon as it is tapped. If `onTap` doesn't update `currentIndex`, the bar stays on the tapped tab until the next `setIndex`.
 
 ## Development

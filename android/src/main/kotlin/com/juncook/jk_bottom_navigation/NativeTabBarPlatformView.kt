@@ -82,6 +82,7 @@ class NativeTabBarPlatformView(
                 onTap = { channel.invokeMethod("onTap", it) },
                 onPreview = { channel.invokeMethod("onPreview", it) },
                 onSearchTap = { channel.invokeMethod("onSearchTap", null) },
+                onFrame = { channel.invokeMethod("onLens", it) },
             )
         }
     }
@@ -137,6 +138,10 @@ class NativeTabBarPlatformView(
             }
             "setBrightness" -> {
                 state.dark = call.arguments as? Boolean
+                result.success(null)
+            }
+            "setBackdrop" -> {
+                state.backdrop = call.arguments as? Boolean ?: false
                 result.success(null)
             }
             "setOptions" -> {

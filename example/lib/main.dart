@@ -4,8 +4,15 @@ import 'package:material_ui/material_ui.dart';
 
 void main() => runApp(const DemoApp());
 
-class DemoApp extends StatelessWidget {
+class DemoApp extends StatefulWidget {
   const DemoApp({super.key});
+
+  @override
+  State<DemoApp> createState() => _DemoAppState();
+}
+
+class _DemoAppState extends State<DemoApp> {
+  ThemeMode _themeMode = ThemeMode.system;
 
   @override
   Widget build(BuildContext context) {
@@ -17,13 +24,24 @@ class DemoApp extends StatelessWidget {
         colorSchemeSeed: Colors.blue,
         brightness: Brightness.dark,
       ),
-      home: const HomePage(),
+      themeMode: _themeMode,
+      home: HomePage(
+        themeMode: _themeMode,
+        onThemeMode: (ThemeMode mode) => setState(() => _themeMode = mode),
+      ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({
+    super.key,
+    required this.themeMode,
+    required this.onThemeMode,
+  });
+
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeMode;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -88,6 +106,8 @@ class _HomePageState extends State<HomePage> {
           const _ColorfulList(label: 'Partner', hueOffset: 140),
           const _ColorfulList(label: 'Transaction', hueOffset: 210),
           _SettingsPage(
+            themeMode: widget.themeMode,
+            onThemeMode: widget.onThemeMode,
             changePageWhileDragging: _changePageWhileDragging,
             showSearch: _showSearch,
             accent: _accent,
@@ -164,6 +184,8 @@ class _ColorfulList extends StatelessWidget {
 
 class _SettingsPage extends StatelessWidget {
   const _SettingsPage({
+    required this.themeMode,
+    required this.onThemeMode,
     required this.changePageWhileDragging,
     required this.showSearch,
     required this.accent,
@@ -175,6 +197,8 @@ class _SettingsPage extends StatelessWidget {
     required this.onBadge,
   });
 
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeMode;
   final bool changePageWhileDragging;
   final bool showSearch;
   final Color accent;
@@ -190,6 +214,33 @@ class _SettingsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 120),
       children: <Widget>[
+        const ListTile(title: Text('Theme')),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SegmentedButton<ThemeMode>(
+            segments: const <ButtonSegment<ThemeMode>>[
+              ButtonSegment<ThemeMode>(
+                value: ThemeMode.system,
+                icon: Icon(Icons.brightness_auto),
+                label: Text('System'),
+              ),
+              ButtonSegment<ThemeMode>(
+                value: ThemeMode.light,
+                icon: Icon(Icons.light_mode),
+                label: Text('Light'),
+              ),
+              ButtonSegment<ThemeMode>(
+                value: ThemeMode.dark,
+                icon: Icon(Icons.dark_mode),
+                label: Text('Dark'),
+              ),
+            ],
+            selected: <ThemeMode>{themeMode},
+            showSelectedIcon: false,
+            onSelectionChanged: (Set<ThemeMode> s) => onThemeMode(s.single),
+          ),
+        ),
+        const SizedBox(height: 8),
         SwitchListTile(
           title: const Text('Change page while dragging'),
           value: changePageWhileDragging,

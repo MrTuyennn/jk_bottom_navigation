@@ -1,8 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'lens_backdrop.dart';
 import 'native_tab_icon.dart';
 import 'native_tab_item.dart';
 
@@ -12,6 +15,11 @@ const String kNativeTabBarViewType = 'jk_bottom_navigation';
 /// Transparent space the native views keep above the bar, so the held lens can
 /// lift over the bar's top edge. The widget is `height + kNativeTabBarLiftHeadroom` tall.
 const double kNativeTabBarLiftHeadroom = 10;
+
+// The native views reach this far past the bar's sides and bottom, without taking layout space,
+// so the held lens (taller and wider than the bar) and the bar's swell are not cut off.
+const double _kSideRoom = 20;
+const double _kBottomRoom = 12;
 
 /// Prefix of the per-view method channel (`<prefix><viewId>`).
 const String kNativeTabBarChannelPrefix = 'jk_bottom_navigation_';
@@ -104,6 +112,42 @@ class NativeTabBar extends StatefulWidget {
 class _NativeTabBarState extends State<NativeTabBar> {
   MethodChannel? _channel;
 
+  /// Android: where the bar and the lens are, as reported by the native view.
+  final ValueNotifier<LensFrame?> _lensFrame = ValueNotifier<LensFrame?>(null);
+
+  /// Android: set once the page behind the bar can be frosted and refracted.
+  ui.FragmentProgram? _lensProgram;
+  final bool _backdropSupported =
+      defaultTargetPlatform == TargetPlatform.android &&
+      ui.ImageFilter.isShaderFilterSupported;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_backdropSupported) _loadLensProgram();
+  }
+
+  Future<void> _loadLensProgram() async {
+    try {
+      final ui.FragmentProgram program = await loadLensProgram();
+      if (mounted) setState(() => _lensProgram = program);
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'jk_bottom_navigation',
+          context: ErrorDescription('while loading the lens shader'),
+        ),
+      );
+      // The native bar was made translucent for the backdrop; put it back.
+      _backdropFailed = true;
+      _channel?.invokeMethod<void>('setBackdrop', false);
+    }
+  }
+
+  bool _backdropFailed = false;
+
   /// Rasterised custom icons, sent to the native side as template PNGs.
   /// An empty entry marks an icon that failed to render (native falls back to
   /// the symbol / key).
@@ -171,6 +215,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
 
   Map<String, Object?> get _creationParams => <String, Object?>{
     'dark': _creationDark ??= _dark,
+    'backdrop': _backdropSupported && !_backdropFailed,
     'items': _itemMaps,
     'index': widget.currentIndex,
     'accentColor': widget.accentColor?.toARGB32(),
@@ -246,6 +291,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
     if (_creationDark != _dark) {
       channel.invokeMethod<void>('setBrightness', _dark);
     }
+    if (_backdropFailed) channel.invokeMethod<void>('setBackdrop', false);
   }
 
   Future<Object?> _handleCall(MethodCall call) async {
@@ -257,6 +303,8 @@ class _NativeTabBarState extends State<NativeTabBar> {
         widget.onPreview?.call(call.arguments as int);
       case 'onSearchTap':
         widget.onSearchTap?.call();
+      case 'onLens':
+        _lensFrame.value = LensFrame.fromMessage(call.arguments);
       default:
         throw MissingPluginException('Unknown method ${call.method}');
     }
@@ -334,6 +382,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
   void dispose() {
     _channel?.setMethodCallHandler(null);
     _channel = null;
+    _lensFrame.dispose();
     super.dispose();
   }
 
@@ -347,19 +396,54 @@ class _NativeTabBarState extends State<NativeTabBar> {
     final Widget child = native && !_iconsReady
         ? const SizedBox.shrink()
         : switch (defaultTargetPlatform) {
-      TargetPlatform.iOS => UiKitView(
-        viewType: kNativeTabBarViewType,
-        creationParams: _creationParams,
-        creationParamsCodec: const StandardMessageCodec(),
-        gestureRecognizers: _gestureRecognizers,
-        onPlatformViewCreated: _onPlatformViewCreated,
+      TargetPlatform.iOS => Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          Positioned(
+            left: -_kSideRoom,
+            right: -_kSideRoom,
+            top: 0,
+            bottom: -_kBottomRoom,
+            child: UiKitView(
+              viewType: kNativeTabBarViewType,
+              creationParams: _creationParams,
+              creationParamsCodec: const StandardMessageCodec(),
+              gestureRecognizers: _gestureRecognizers,
+              onPlatformViewCreated: _onPlatformViewCreated,
+            ),
+          ),
+        ],
       ),
-      TargetPlatform.android => AndroidView(
-        viewType: kNativeTabBarViewType,
-        creationParams: _creationParams,
-        creationParamsCodec: const StandardMessageCodec(),
-        gestureRecognizers: _gestureRecognizers,
-        onPlatformViewCreated: _onPlatformViewCreated,
+      TargetPlatform.android => Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          Positioned(
+            left: -_kSideRoom,
+            right: -_kSideRoom,
+            top: 0,
+            bottom: -_kBottomRoom,
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                // Below the platform view: it filters the page, not the bar.
+                if (_lensProgram case final ui.FragmentProgram program)
+                  LensBackdrop(
+                    key: const ValueKey<String>('lens-backdrop'),
+                    program: program,
+                    frame: _lensFrame,
+                  ),
+                AndroidView(
+                  key: const ValueKey<String>('lens-view'),
+                  viewType: kNativeTabBarViewType,
+                  creationParams: _creationParams,
+                  creationParamsCodec: const StandardMessageCodec(),
+                  gestureRecognizers: _gestureRecognizers,
+                  onPlatformViewCreated: _onPlatformViewCreated,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
       _ => _FallbackNavigationBar(bar: widget),
     };

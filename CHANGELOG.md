@@ -1,3 +1,10 @@
+## 1.0.6
+
+* New glass lens on iOS and Android: appears on touch, follows the finger, glides between tabs.
+* iOS: the lens refracts the content behind it.
+* Android: frosted-glass bar and lens refraction (requires Impeller).
+* Example: System / Light / Dark theme setting.
+
 ## 1.0.5
 
 * Fix: the native bar now follows the app's theme (`MaterialApp.themeMode`) instead of only the system setting, on iOS and Android.

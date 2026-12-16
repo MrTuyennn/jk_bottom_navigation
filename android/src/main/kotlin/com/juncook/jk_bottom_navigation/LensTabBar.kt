@@ -3,11 +3,9 @@ package com.juncook.jk_bottom_navigation
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -53,41 +53,49 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -99,21 +107,27 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-
-private val LensInset = 4.dp
-private val LensSideInset = (-8).dp
-
-/** Space at both ends of the bar, so the wide lens stays inside it. */
-private val BarEndPadding = 12.dp
+import kotlin.math.max
 
 /** Label margin from each side of the tab cell; small so 5 tabs keep one font size. */
 private val LabelInset = 2.dp
 
-/** Floating capsule tab bar with a draggable lens, plus optional round search button. */
+private val FringeOrange = Color(1.0f, 0.55f, 0.2f)
+private val FringeCyan = Color(0.25f, 0.8f, 1.0f)
+
+/**
+ * Floating capsule tab bar with a draggable "lens", plus optional round search button.
+ * Same behaviour and geometry as `LensTabBar.swift` on iOS.
+ *
+ * Everything here is drawn in the Android view. The page behind the bar is frosted and refracted
+ * by Flutter underneath this view (see `lens_backdrop.dart`), which is told where the bar and the
+ * lens are through [onFrame]: bar `l, t, w, h`, lens `l, t, w, h` in dp of this view, then hold.
+ */
 @Composable
 fun LensTabBar(
     state: TabBarState,
@@ -121,38 +135,40 @@ fun LensTabBar(
     onTap: (Int) -> Unit,
     onPreview: (Int) -> Unit,
     onSearchTap: () -> Unit,
+    onFrame: (DoubleArray) -> Unit,
 ) {
     MaterialTheme(colorScheme = lensColorScheme(state.dark ?: isSystemInDarkTheme())) {
-        val base = LocalViewConfiguration.current
-        val slopPx = with(LocalDensity.current) { LensPhysics.TAP_SLOP_DP.dp.toPx() }
-        val viewConfiguration = remember(base, slopPx) { LensViewConfiguration(base, slopPx) }
-        CompositionLocalProvider(LocalViewConfiguration provides viewConfiguration) {
-            BoxWithConstraints(
-                Modifier
-                    .fillMaxSize()
-                    // Headroom above the bar so the lifted lens can rise over its top edge.
-                    .padding(top = LensPhysics.LIFT_HEADROOM_DP.dp, bottom = 3.dp, start = 2.dp, end = 2.dp),
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                // Room around the bar for the held lens and the swell.
+                .padding(
+                    start = LensPhysics.SIDE_ROOM.dp,
+                    end = LensPhysics.SIDE_ROOM.dp,
+                    top = LensPhysics.LIFT_HEADROOM.dp,
+                    bottom = LensPhysics.BOTTOM_ROOM.dp,
+                ),
+        ) {
+            val barHeight = maxHeight
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(LensPhysics.ACTION_GAP.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                val barHeight = maxHeight
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                TabsCapsule(
+                    state = state,
+                    reduceMotion = reduceMotion,
+                    onTap = onTap,
+                    onPreview = onPreview,
+                    onFrame = onFrame,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                AnimatedVisibility(
+                    visible = state.showSearch,
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut(),
                 ) {
-                    TabsCapsule(
-                        state = state,
-                        reduceMotion = reduceMotion,
-                        onTap = onTap,
-                        onPreview = onPreview,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                    AnimatedVisibility(
-                        visible = state.showSearch,
-                        enter = fadeIn() + scaleIn(),
-                        exit = fadeOut() + scaleOut(),
-                    ) {
-                        SearchButton(size = barHeight.value, onClick = onSearchTap)
-                    }
+                    SearchButton(size = barHeight.value, onClick = onSearchTap)
                 }
             }
         }
@@ -190,253 +206,458 @@ private fun SearchButton(size: Float, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Touch handling and animation state of the lens. One touch is tap, hold and drag at once: the
+ * lens reacts on touch-down, follows the finger, and the tab under it is chosen on release (or
+ * while dragging, with `changePageWhileDragging`). x values are px in the tab row.
+ */
+private class LensController(
+    private val scope: CoroutineScope,
+    private val state: TabBarState,
+    selectedX: Float,
+) {
+    val lensX = Animatable(selectedX, Float.VectorConverter)
+    val hold = Animatable(0f, Float.VectorConverter)
+    val press = Animatable(0f, Float.VectorConverter)
+
+    var tabWidth = 0f
+    var reduceMotion = false
+    var haptic: HapticFeedback? = null
+    var onTap: (Int) -> Unit = {}
+    var onPreview: (Int) -> Unit = {}
+
+    var touchActive = false
+        private set
+    private var targetX = selectedX
+    private var preview: Int? = null
+    private var sentDuringTouch: Int? = null
+    private var glideUntil = 0L
+    private var travelUntil = 0L
+    private var pressedAt = 0L
+    private var landing: Job? = null
+    private var release: Job? = null
+
+    private val count: Int get() = state.items.size.coerceAtLeast(1)
+
+    private fun now() = SystemClock.uptimeMillis()
+
+    private fun spring(damping: Float, response: Float): AnimationSpec<Float> =
+        spring(dampingRatio = damping, stiffness = LensPhysics.stiffness(response), visibilityThreshold = 0.001f)
+
+    private val settle: AnimationSpec<Float>
+        get() = if (reduceMotion) tween(150) else spring(LensPhysics.SETTLE_DAMPING, LensPhysics.SETTLE_RESPONSE)
+    private val bounce = spring(LensPhysics.BAR_BOUNCE_DAMPING, LensPhysics.BAR_BOUNCE_RESPONSE)
+
+    private fun tick() {
+        haptic?.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+
+    fun down(rawX: Float) {
+        val x = LensPhysics.clampLens(rawX, tabWidth, count)
+        touchActive = true
+        landing?.cancel()
+        release?.cancel()
+        val t = now()
+        travelUntil = if (!reduceMotion && LensPhysics.isTravel(lensX.value, x, tabWidth)) t + LensPhysics.TRAVEL_MS else 0L
+        sentDuringTouch = null
+        preview = null
+        glideUntil = t + LensPhysics.GLIDE_MS
+        pressedAt = t
+        if (!reduceMotion) {
+            scope.launch { press.animateTo(1f, bounce) }
+            // Reduce Motion: the pill only moves; it never turns into the lens.
+            scope.launch { hold.animateTo(1f, spring(LensPhysics.LIFT_DAMPING, LensPhysics.LIFT_RESPONSE)) }
+        }
+        follow(x)
+    }
+
+    fun move(rawX: Float) {
+        if (touchActive) follow(LensPhysics.clampLens(rawX, tabWidth, count))
+    }
+
+    private fun follow(x: Float) {
+        targetX = x
+        val t = now()
+        scope.launch {
+            // The first touch eases the lens over to the finger; after that it follows 1:1.
+            if (t < glideUntil) lensX.animateTo(x, if (t < travelUntil) settle else tween(140)) else lensX.snapTo(x)
+        }
+        val idx = LensPhysics.indexAt(x, tabWidth, count)
+        if (idx != (preview ?: state.selected)) {
+            tick()
+            preview = idx
+            onPreview(idx)
+            if (state.changePageWhileDragging && idx != state.selected) {
+                state.selected = idx
+                sentDuringTouch = idx
+                onTap(idx)
+            }
+        }
+    }
+
+    fun up() {
+        if (!touchActive) return
+        val idx = LensPhysics.indexAt(targetX, tabWidth, count)
+        state.selected = idx
+        finish(idx)
+        if (sentDuringTouch != idx) onTap(idx)
+        sentDuringTouch = null
+    }
+
+    /** The touch was taken away: the lens goes back to the selected tab. */
+    fun cancel() {
+        if (!touchActive) return
+        travelUntil = 0L
+        finish(state.selected)
+        sentDuringTouch = null
+    }
+
+    private fun finish(index: Int) {
+        touchActive = false
+        preview = null
+        targetX = LensPhysics.center(index, tabWidth)
+        val t = now()
+        val remaining = travelUntil - t
+        val swell = max(max(remaining, pressedAt + LensPhysics.BAR_MIN_PRESS_MS - t), 20L)
+        release = scope.launch {
+            delay(swell)
+            // Not a child of this job: a new touch cancels the wait, and then takes over the spring.
+            scope.launch { press.animateTo(0f, bounce) }
+        }
+        scope.launch { lensX.animateTo(targetX, settle) }
+        // Still on its way to the tapped tab: let it get there as glass, then land.
+        landing = scope.launch {
+            if (remaining > 0) delay(remaining)
+            scope.launch { hold.animateTo(0f, settle) }
+        }
+    }
+
+    /** Moves the resting pill to the selected tab (setIndex from Dart, layout change). */
+    suspend fun rest(index: Int, animate: Boolean) {
+        if (touchActive) return
+        targetX = LensPhysics.center(index, tabWidth)
+        if (animate) lensX.animateTo(targetX, settle) else lensX.snapTo(targetX)
+    }
+
+    /** Accessibility activation. */
+    fun activate(index: Int) {
+        if (index !in state.items.indices) return
+        state.selected = index
+        onTap(index)
+    }
+}
+
+private fun capsule(rect: Rect): Path = Path().apply {
+    addRoundRect(RoundRect(rect, CornerRadius(rect.height / 2f)))
+}
+
 @Composable
 private fun TabsCapsule(
     state: TabBarState,
     reduceMotion: Boolean,
     onTap: (Int) -> Unit,
     onPreview: (Int) -> Unit,
+    onFrame: (DoubleArray) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
+    val dark = state.dark ?: isSystemInDarkTheme()
+    val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
-    val currentOnTap by rememberUpdatedState(onTap)
-    val currentOnPreview by rememberUpdatedState(onPreview)
+    val currentOnFrame by rememberUpdatedState(onFrame)
 
-    BoxWithConstraints(
-        modifier = modifier
-            .shadow(8.dp, CircleShape, clip = false)
-            .background(colors.surfaceContainer.copy(alpha = 0.95f), CircleShape)
-            .padding(horizontal = BarEndPadding),
-    ) {
+    BoxWithConstraints(modifier) {
         val count = state.items.size.coerceAtLeast(1)
-        val widthPx = constraints.maxWidth.toFloat()
-        val tabWidth = widthPx / count
-        val tabWidthDp = maxWidth / count
-        val heightDp = maxHeight
+        val barWidth = constraints.maxWidth.toFloat()
+        val barHeight = constraints.maxHeight.toFloat()
+        val endPad = LensPhysics.BAR_END_PADDING * density
+        val tabWidth = ((barWidth - endPad * 2) / count).coerceAtLeast(1f)
 
-        val lensX = remember { Animatable(LensPhysics.center(state.selected, tabWidth)) }
-        val stretch = remember { Animatable(0f) }
-        var holding by remember { mutableStateOf(false) }
-        var dragging by remember { mutableStateOf(false) }
-        var preview by remember { mutableStateOf<Int?>(null) }
-        var holdEndedAt by remember { mutableLongStateOf(0L) }
-        val holdProgress by animateFloatAsState(
-            targetValue = if (holding) 1f else 0f,
-            animationSpec = if (reduceMotion) tween(120) else spring(dampingRatio = 0.7f, stiffness = 500f),
-            label = "hold",
-        )
+        val lens = remember { LensController(scope, state, LensPhysics.center(state.selected, tabWidth)) }
+        lens.tabWidth = tabWidth
+        lens.reduceMotion = reduceMotion
+        lens.haptic = LocalHapticFeedback.current
+        lens.onTap = onTap
+        lens.onPreview = onPreview
 
-        val commitSpec: AnimationSpec<Float> = if (reduceMotion) {
-            tween(150)
-        } else {
-            spring(dampingRatio = LensPhysics.SPRING_DAMPING, stiffness = LensPhysics.SPRING_STIFFNESS)
+        LaunchedEffect(state.selected) { lens.rest(state.selected, animate = true) }
+        LaunchedEffect(tabWidth) { lens.rest(state.selected, animate = false) }
+
+        fun holdValue() = lens.hold.value.coerceIn(0f, 1f)
+
+        /** The lens in the bar's own coordinates (px). */
+        fun lensRect(): Rect {
+            val h = holdValue()
+            val w = LensPhysics.lensWidth(tabWidth / density, h) * density
+            val height = LensPhysics.lensHeight(barHeight / density, h) * density
+            val cx = endPad + lens.lensX.value
+            val cy = barHeight / 2f
+            return Rect(cx - w / 2f, cy - height / 2f, cx + w / 2f, cy + height / 2f)
         }
 
-        // Follow the selected tab (tap, setIndex from Dart, layout change) when not dragging.
-        LaunchedEffect(state.selected, tabWidth) {
-            if (!dragging) lensX.animateTo(LensPhysics.center(state.selected, tabWidth), commitSpec)
+        /** Where the lens recolours and magnifies, in the tab row's coordinates. */
+        fun contentRect(): Rect {
+            val r = lensRect().translate(-endPad, 0f)
+            val inset = LensPhysics.REST_CONTENT_INSET * density * (1f - holdValue())
+            return Rect(r.left + inset, r.top, r.right - inset, r.bottom)
         }
 
-        fun tick() = haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        // Next to the action button the bar swells away from it.
+        val anchorX = if (state.showSearch) 0.9f else 0.5f
+        var origin by remember { mutableStateOf(Offset.Zero) }
 
-        fun tap(index: Int) {
-            val now = SystemClock.uptimeMillis()
-            if (holding || now - holdEndedAt < 300) return // the hold gesture already committed
-            if (index !in state.items.indices) return
-            if (index != state.selected) tick()
-            state.selected = index
-            currentOnTap(index)
+        LaunchedEffect(barWidth, barHeight, anchorX, tabWidth) {
+            snapshotFlow {
+                val scale = LensPhysics.barScale(lens.press.value, reduceMotion)
+                val ax = barWidth * anchorX
+                val ay = barHeight / 2f
+                fun place(r: Rect): List<Double> = listOf(
+                    ((origin.x + ax + (r.left - ax) * scale) / density).toDouble(),
+                    ((origin.y + ay + (r.top - ay) * scale) / density).toDouble(),
+                    (r.width * scale / density).toDouble(),
+                    (r.height * scale / density).toDouble(),
+                )
+                place(Rect(0f, 0f, barWidth, barHeight)) + place(lensRect()) + holdValue().toDouble()
+            }.distinctUntilChanged().collect { currentOnFrame(it.toDoubleArray()) }
         }
 
-        val lensColor = state.lensColor?.let { Color(it) }
+        val accent = state.accent?.let { Color(it) } ?: colors.primary
+        val pillColor = state.lensColor?.let { Color(it) }
             ?: state.accent?.let { Color(it).copy(alpha = 0.22f) }
             ?: colors.secondaryContainer
-        val activeColor = state.accent?.let { Color(it) } ?: colors.primary
-        val s = stretch.value
-        val scaleX = lerp(
-            LensPhysics.lensScaleX(s, holding = false, reduceMotion = reduceMotion),
-            LensPhysics.lensScaleX(s, holding = true, reduceMotion = reduceMotion),
-            holdProgress,
-        )
-        val scaleY = lerp(
-            LensPhysics.lensScaleY(s, holding = false, reduceMotion = reduceMotion),
-            LensPhysics.lensScaleY(s, holding = true, reduceMotion = reduceMotion),
-            holdProgress,
-        )
-        val insetPx = with(density) { LensInset.toPx() }
-        val sideInsetPx = with(density) { LensSideInset.toPx() }
-        val heightPx = constraints.maxHeight.toFloat()
-        val liftPx = with(density) { LensPhysics.lensLift(holdProgress, reduceMotion).dp.toPx() }
-        val lensW = tabWidth - sideInsetPx * 2
-        val lensH = heightPx - insetPx * 2
-        val lensShader = remember { if (Build.VERSION.SDK_INT >= 33) LensShader() else null }
-        val iconScaleAt: (Int) -> Float = { index ->
-            val distance = lensX.value - LensPhysics.center(index, tabWidth)
-            lerp(
-                LensPhysics.iconScale(distance, tabWidth, holding = false, reduceMotion = reduceMotion),
-                LensPhysics.iconScale(distance, tabWidth, holding = true, reduceMotion = reduceMotion),
-                holdProgress,
-            )
-        }
-        val lensTransform: Modifier = Modifier
-            .graphicsLayer {
-                translationX = lensX.value - tabWidth / 2f + sideInsetPx
-                translationY = insetPx - liftPx
-                this.scaleX = scaleX
-                this.scaleY = scaleY
-            }
-            .size(width = tabWidthDp - LensSideInset * 2, height = heightDp - LensInset * 2)
-
-        /** Capsule of the (scaled, lifted) lens in this Box's coordinates. */
-        fun lensRect(): RoundRect {
-            val hw = lensW / 2f * scaleX
-            val hh = lensH / 2f * scaleY
-            val cy = heightPx / 2f - liftPx
-            return RoundRect(lensX.value - hw, cy - hh, lensX.value + hw, cy + hh, CornerRadius(hh))
-        }
+        val backdrop = state.backdrop
+        // Over the frosted page the bar is a tint; without it, it has to carry itself.
+        val fillAlpha = if (!backdrop) 0.95f else if (dark) 0.58f else 0.62f
+        val fill = colors.surfaceContainer.copy(alpha = fillAlpha)
+        val edge = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.7f)
 
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
-                .pointerInput(tabWidth, count) {
-                    detectTapGestures(onTap = { tap(LensPhysics.indexAt(it.x, tabWidth, count)) })
+                .onGloballyPositioned { origin = it.positionInRoot() }
+                .graphicsLayer {
+                    val scale = LensPhysics.barScale(lens.press.value, reduceMotion)
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(anchorX, 0.5f)
                 }
+                // A shadow would show through the translucent fill.
+                .then(if (backdrop) Modifier else Modifier.shadow(8.dp, CircleShape, clip = false))
                 .pointerInput(tabWidth, count) {
-                    val tracker = VelocityTracker()
-                    var fingerX = 0f
-                    var sentDuringDrag: Int? = null
-                    var decayJob: Job? = null
-
-                    fun release() {
-                        decayJob?.cancel()
-                        val idx = LensPhysics.indexAt(fingerX, tabWidth, count)
-                        if (idx != state.selected) tick()
-                        holdEndedAt = SystemClock.uptimeMillis()
-                        holding = false
-                        dragging = false
-                        preview = null
-                        state.selected = idx
-                        scope.launch { lensX.animateTo(LensPhysics.center(idx, tabWidth), commitSpec) }
-                        scope.launch { stretch.animateTo(0f, tween(180)) }
-                        if (sentDuringDrag != idx) currentOnTap(idx)
-                    }
-
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { offset: Offset ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            tracker.resetTracking()
-                            sentDuringDrag = null
-                            fingerX = LensPhysics.clampLens(offset.x, tabWidth, count)
-                            holding = true
-                            dragging = true
-                            scope.launch {
-                                lensX.animateTo(
-                                    fingerX,
-                                    if (reduceMotion) tween(120) else spring(dampingRatio = 0.8f, stiffness = 900f),
-                                )
-                            }
-                        },
-                        onDrag = { change, _ ->
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            fingerX = LensPhysics.clampLens(change.position.x, tabWidth, count)
-                            val velocityDp = tracker.calculateVelocity().x / density.density
-                            scope.launch { lensX.snapTo(fingerX) }
-                            scope.launch {
-                                stretch.snapTo(LensPhysics.stretch(velocityDp, reduceMotion))
-                            }
-                            // Relax the stretch when the finger stops moving.
-                            decayJob?.cancel()
-                            decayJob = scope.launch {
-                                delay(80)
-                                stretch.animateTo(0f, tween(200))
-                            }
-
-                            val idx = LensPhysics.indexAt(fingerX, tabWidth, count)
-                            if (idx != (preview ?: state.selected)) {
-                                tick()
-                                preview = idx
-                                currentOnPreview(idx)
-                                if (state.changePageWhileDragging) {
-                                    state.selected = idx
-                                    sentDuringDrag = idx
-                                    currentOnTap(idx)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        lens.down(down.position.x - endPad)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.changedToUp()) {
+                                    change.consume()
+                                    lens.up()
+                                    break
+                                }
+                                if (change.isConsumed || !change.pressed) break
+                                if (change.positionChanged()) {
+                                    lens.move(change.position.x - endPad)
+                                    change.consume()
                                 }
                             }
-                        },
-                        onDragEnd = { release() },
-                        onDragCancel = { release() },
-                    )
+                        } finally {
+                            // Does nothing after `up()`.
+                            lens.cancel()
+                        }
+                    }
+                }
+                .drawBehind {
+                    val h = holdValue()
+                    val bar = Rect(Offset.Zero, size)
+                    val barPath = capsule(bar)
+                    val glass = lensRect()
+                    val lensPath = capsule(glass)
+                    // The bar's surface, with a hole where the lens is glass.
+                    clipPath(lensPath, ClipOp.Difference) {
+                        drawPath(barPath, fill)
+                        drawPath(barPath, edge, style = Stroke(1.dp.toPx()))
+                    }
+                    if (h < 1f) {
+                        clipPath(lensPath) { drawPath(barPath, fill, alpha = 1f - h) }
+                        drawPath(lensPath, pillColor, alpha = 1f - h)
+                    }
+                    if (h > 0f) {
+                        if (!backdrop) drawPath(lensPath, Color.White, alpha = 0.07f * h)
+                        bentBarEdge(glass, bar, h)
+                    }
                 },
         ) {
-            // Glass body.
-            Box(lensTransform.background(lensColor, CircleShape))
-
-            // Icons: base colour everywhere, accent colour only inside the lens, badges on top.
-            // The whole layer is refracted by the AGSL lens shader (Android 13+).
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val refraction = LensPhysics.refraction(holdProgress, s, reduceMotion)
-                        renderEffect = if (lensShader != null && refraction > 0.05f) {
-                            val r = lensRect()
-                            lensShader.effect(
-                                centerX = (r.left + r.right) / 2f,
-                                centerY = (r.top + r.bottom) / 2f,
-                                halfWidth = r.width / 2f,
-                                halfHeight = r.height / 2f,
-                                refractionPx = refraction * density.density,
-                                dispersion = LensPhysics.dispersion(holdProgress),
-                            )
-                        } else {
-                            null
-                        }
-                    },
-            ) {
-                // Hidden inside the lens, so it can't fringe the active icon.
-                val outsideLens = Modifier.drawWithContent {
-                    val path = Path().apply { addRoundRect(lensRect()) }
-                    clipPath(path, ClipOp.Difference) { this@drawWithContent.drawContent() }
-                }
+            Box(Modifier.fillMaxSize().padding(horizontal = LensPhysics.BAR_END_PADDING.dp)) {
+                // Exactly one copy of the tabs shows at any point: the plain row outside the lens,
+                // the accent row magnified inside it, stretched further in the two end zones.
                 TabsRow(
                     state.items,
-                    colors.onSurfaceVariant,
-                    iconScaleAt,
+                    colors.onSurface.copy(alpha = if (dark) 1f else 0.78f),
                     badges = false,
                     textStyle = state.textStyle,
-                    modifier = outsideLens,
+                    modifier = Modifier.drawWithContent {
+                        clipPath(capsule(contentRect()), ClipOp.Difference) { this@drawWithContent.drawContent() }
+                    },
                 ) { index ->
                     Modifier.clearAndSetSemantics {
                         role = Role.Tab
                         contentDescription = state.items[index].title
                         selected = index == state.selected
                         state.items[index].badge?.takeIf { it > 0 }?.let { stateDescription = "$it" }
-                        onClick { tap(index); true }
+                        onClick { lens.activate(index); true }
                     }
+                }
+                for ((color, direction) in listOf(FringeOrange to -1f, FringeCyan to 1f)) {
+                    TabsRow(
+                        state.items,
+                        color,
+                        badges = false,
+                        textStyle = state.textStyle,
+                        active = true,
+                        modifier = Modifier
+                            .graphicsLayer { alpha = holdValue() * 0.75f }
+                            .drawWithContent {
+                                if (holdValue() > 0.01f) {
+                                    val shift = LensPhysics.DISPERSION_OFFSET * density * direction
+                                    val r = contentRect()
+                                    endZone(r, holdValue(), right = false, shift = shift)
+                                    endZone(r, holdValue(), right = true, shift = shift)
+                                }
+                            },
+                    )
                 }
                 TabsRow(
                     state.items,
-                    activeColor,
-                    iconScaleAt,
+                    accent,
                     badges = false,
                     textStyle = state.textStyle,
                     active = true,
                     modifier = Modifier.drawWithContent {
-                        val path = Path().apply { addRoundRect(lensRect()) }
-                        clipPath(path) { this@drawWithContent.drawContent() }
+                        val h = holdValue()
+                        val r = contentRect()
+                        val g = LensPhysics.magnification(h)
+                        val band = LensPhysics.END_BAND * density * h
+                        val full = lensRect().translate(-endPad, 0f)
+                        clipPath(capsule(r)) {
+                            clipRect(left = full.left + band, top = -size.height, right = full.right - band, bottom = size.height * 2) {
+                                withTransform({ scale(g, g, Offset(full.center.x, size.height / 2f)) }) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                        }
+                        if (h > 0f) {
+                            endZone(r, h, right = false, shift = 0f)
+                            endZone(r, h, right = true, shift = 0f)
+                        }
                     },
                 )
-                TabsRow(state.items, Color.Transparent, iconScaleAt, badges = true, textStyle = state.textStyle)
+                TabsRow(state.items, Color.Transparent, badges = true, textStyle = state.textStyle)
             }
 
-            // Rim highlight with a prism-like orange / cyan glint.
-            val rim = LensPhysics.rimStrength(holdProgress)
-            Box(lensTransform.drawBehind { rimHighlight(rim) })
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    val h = holdValue()
+                    if (h > 0f) lensRim(lensRect(), h)
+                },
+            )
         }
     }
+}
+
+/**
+ * One end of the lens: the row stretched sideways, continuing the magnified middle without a jump.
+ * [shift] moves the copy sideways (dispersion). [content] is the lens in row coordinates.
+ */
+private fun ContentDrawScope.endZone(content: Rect, hold: Float, right: Boolean, shift: Float) {
+    val g = LensPhysics.magnification(hold)
+    val x = content.center.x
+    val inset = LensPhysics.REST_CONTENT_INSET * density * (1f - hold)
+    val band = LensPhysics.END_BAND * density * hold
+    val edge = if (right) content.right + inset - band else content.left - inset + band
+    val anchor = x + (edge - x) / g
+    val stretch = g * (1f + (LensPhysics.END_STRETCH - 1f) * hold)
+    val far = size.width * 2
+    clipPath(capsule(content)) {
+        clipRect(
+            left = if (right) edge else -far,
+            top = -size.height,
+            right = if (right) far else edge,
+            bottom = size.height * 2,
+        ) {
+            withTransform({
+                translate(left = edge - anchor + shift)
+                scale(stretch, g, Offset(anchor, size.height / 2f))
+            }) {
+                this@endZone.drawContent()
+            }
+        }
+    }
+}
+
+/** The bar's outline as the held lens shows it, bent inwards above and below. */
+private fun DrawScope.bentBarEdge(lens: Rect, bar: Rect, hold: Float) {
+    val d = density
+    fun Rect.toDp() = Box2(left / d, top / d, width / d, height / d)
+    val path = Path()
+    for (piece in LensPhysics.bentOutline(lens.toDp(), bar.toDp())) {
+        path.moveTo(piece[0].x * d, piece[0].y * d)
+        for (i in 1 until piece.size) path.lineTo(piece[i].x * d, piece[i].y * d)
+    }
+    drawPath(
+        path, Color.Black,
+        alpha = 0.10f * hold,
+        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+    drawPath(
+        path,
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.34f)),
+            startY = lens.top,
+            endY = lens.bottom,
+        ),
+        alpha = hold,
+        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+}
+
+/** Thin bright rim (top brighter) plus an orange / cyan prism glint on the sides. */
+private fun DrawScope.lensRim(rect: Rect, strength: Float) {
+    fun stroke(brush: Brush, width: Float) {
+        val inset = width / 2f
+        drawRoundRect(
+            brush = brush,
+            topLeft = Offset(rect.left + inset, rect.top + inset),
+            size = Size(rect.width - width, rect.height - width),
+            cornerRadius = CornerRadius((rect.height - width) / 2f),
+            style = Stroke(width = width),
+            alpha = strength,
+        )
+    }
+    stroke(
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.45f)),
+            startY = rect.top,
+            endY = rect.bottom,
+        ),
+        1.dp.toPx(),
+    )
+    val cyan = Color(0.35f, 0.85f, 1.0f, 0.9f)
+    stroke(
+        Brush.sweepGradient(
+            0f to cyan,
+            0.14f to Color.Transparent,
+            0.36f to Color.Transparent,
+            0.5f to Color(1.0f, 0.62f, 0.25f, 0.9f),
+            0.64f to Color.Transparent,
+            0.86f to Color.Transparent,
+            1f to cyan,
+            center = rect.center,
+        ),
+        1.5.dp.toPx(),
+    )
 }
 
 /** One row of tab glyphs. [cellSemantics] is only given for the base row. */
@@ -444,11 +665,10 @@ private fun TabsCapsule(
 private fun TabsRow(
     items: List<TabItemData>,
     color: Color,
-    iconScaleAt: (Int) -> Float,
     badges: Boolean,
     textStyle: TabTextStyle,
-    active: Boolean = false,
     modifier: Modifier = Modifier,
+    active: Boolean = false,
     cellSemantics: ((Int) -> Modifier)? = null,
 ) {
     Row(modifier.fillMaxSize().then(if (cellSemantics == null) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -458,7 +678,6 @@ private fun TabsRow(
                 color = color,
                 textStyle = textStyle,
                 active = active,
-                iconScale = iconScaleAt(index),
                 badge = if (badges) item.badge?.takeIf { it > 0 } else null,
                 modifier = Modifier
                     .weight(1f)
@@ -476,7 +695,6 @@ private fun TabGlyph(
     color: Color,
     textStyle: TabTextStyle,
     active: Boolean,
-    iconScale: Float,
     badge: Int?,
     modifier: Modifier = Modifier,
 ) {
@@ -492,10 +710,6 @@ private fun TabGlyph(
                         Text(if (badge > 99) "99+" else "$badge")
                     }
                 }
-            },
-            modifier = Modifier.graphicsLayer {
-                scaleX = iconScale
-                scaleY = iconScale
             },
         ) {
             // Active (inside the lens) icon if given, else the single icon.
@@ -528,40 +742,6 @@ private fun TabGlyph(
     }
 }
 
-/** Thin bright rim (top brighter) plus an orange / cyan prism glint on the sides. */
-private fun DrawScope.rimHighlight(strength: Float) {
-    val w = size.width
-    val h = size.height
-    fun stroke(brush: Brush, widthPx: Float, alpha: Float) {
-        val inset = widthPx / 2f
-        drawRoundRect(
-            brush = brush,
-            topLeft = Offset(inset, inset),
-            size = Size(w - widthPx, h - widthPx),
-            cornerRadius = CornerRadius((h - widthPx) / 2f),
-            style = Stroke(width = widthPx),
-            alpha = alpha,
-        )
-    }
-    stroke(
-        Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.45f)),
-        ),
-        1.dp.toPx(),
-        strength,
-    )
-    stroke(
-        Brush.horizontalGradient(
-            0f to Color(0xFFFF9E40),
-            0.16f to Color.Transparent,
-            0.84f to Color.Transparent,
-            1f to Color(0xFF59D9FF),
-        ),
-        1.5.dp.toPx(),
-        0.9f * strength,
-    )
-}
-
 internal fun iconFor(key: String): ImageVector = when (key) {
     "chat" -> Icons.AutoMirrored.Filled.Chat
     "call" -> Icons.Filled.Call
@@ -574,13 +754,4 @@ internal fun iconFor(key: String): ImageVector = when (key) {
     "wallet" -> Icons.Filled.AccountBalanceWallet
     "star" -> Icons.Filled.Star
     else -> Icons.Filled.Circle
-}
-
-/** 250 ms long press and 8 dp tap slop, as specified for the lens. */
-private class LensViewConfiguration(
-    private val base: ViewConfiguration,
-    private val slopPx: Float,
-) : ViewConfiguration by base {
-    override val longPressTimeoutMillis: Long get() = LensPhysics.LONG_PRESS_MS
-    override val touchSlop: Float get() = slopPx
 }

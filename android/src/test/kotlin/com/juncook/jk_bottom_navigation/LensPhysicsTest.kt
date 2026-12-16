@@ -5,46 +5,31 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Mirrors the Swift Testing suite in example/ios/RunnerTests. */
 class LensPhysicsTest {
-    private val eps = 1e-4f
+    private val eps = 1e-3f
 
     @Test
-    fun stretchIsClampedAndSymmetric() {
-        assertEquals(0f, LensPhysics.stretch(0f), eps)
-        assertEquals(0.5f, LensPhysics.stretch(600f), eps)
-        assertEquals(0.5f, LensPhysics.stretch(-600f), eps)
-        assertEquals(1f, LensPhysics.stretch(5000f), eps)
-        assertEquals(0f, LensPhysics.stretch(5000f, reduceMotion = true), eps)
+    fun lensSizes() {
+        assertEquals(88.7f, LensPhysics.lensWidth(69.7f, 0f), eps)
+        assertEquals(101.7f, LensPhysics.lensWidth(69.7f, 1f), eps)
+        assertEquals(54f, LensPhysics.lensHeight(64f, 0f), eps)
+        assertEquals(72f, LensPhysics.lensHeight(64f, 1f), eps)
+        // A spring that overshoots doesn't make the lens overshoot.
+        assertEquals(72f, LensPhysics.lensHeight(64f, 1.2f), eps)
     }
 
     @Test
-    fun lensScaleFollowsFormula() {
-        assertEquals(1f, LensPhysics.lensScaleX(0f, holding = false), eps)
-        assertEquals(1.55f, LensPhysics.lensScaleX(1f, holding = false), eps)
-        assertEquals(1.16f, LensPhysics.lensScaleX(0f, holding = true), eps)
-        assertEquals(1.16f * 1.55f, LensPhysics.lensScaleX(1f, holding = true), eps)
-        assertEquals(1f / 1.18f, LensPhysics.lensScaleY(1f, holding = false), eps)
-        assertEquals(1.12f, LensPhysics.lensScaleY(0f, holding = true), eps)
-        assertEquals(1f, LensPhysics.lensScaleX(1f, holding = true, reduceMotion = true), eps)
-        assertEquals(1f, LensPhysics.lensScaleY(1f, holding = true, reduceMotion = true), eps)
-    }
-
-    @Test
-    fun iconScaleFallsOffWithDistance() {
-        assertEquals(1.32f, LensPhysics.iconScale(0f, 100f, holding = true), eps)
-        assertEquals(1.08f, LensPhysics.iconScale(0f, 100f, holding = false), eps)
-        assertEquals(1f + 0.32f * 0.5f, LensPhysics.iconScale(45f, 100f, holding = true), eps)
-        assertEquals(1f, LensPhysics.iconScale(90f, 100f, holding = true), eps)
-        assertEquals(1f, LensPhysics.iconScale(500f, 100f, holding = true), eps)
-        assertEquals(1f, LensPhysics.iconScale(0f, 100f, holding = true, reduceMotion = true), eps)
+    fun magnificationRunsFromOneToTheHeldValue() {
+        assertEquals(1f, LensPhysics.magnification(0f), eps)
+        assertEquals(1.11f, LensPhysics.magnification(0.5f), eps)
+        assertEquals(1.22f, LensPhysics.magnification(1f), eps)
     }
 
     @Test
     fun geometry() {
         assertEquals(50f, LensPhysics.center(0, 100f), eps)
         assertEquals(250f, LensPhysics.center(2, 100f), eps)
-        assertEquals(50f, LensPhysics.clampLens(-20f, 100f, 4), eps)
-        assertEquals(350f, LensPhysics.clampLens(999f, 100f, 4), eps)
         assertEquals(120f, LensPhysics.clampLens(120f, 100f, 4), eps)
         assertEquals(0, LensPhysics.indexAt(-5f, 100f, 4))
         assertEquals(1, LensPhysics.indexAt(150f, 100f, 4))
@@ -52,30 +37,66 @@ class LensPhysicsTest {
     }
 
     @Test
-    fun glassFormulas() {
-        assertEquals(0f, LensPhysics.lensLift(0f), eps)
-        assertEquals(5f, LensPhysics.lensLift(1f), eps)
-        assertEquals(0f, LensPhysics.lensLift(1f, reduceMotion = true), eps)
-        assertEquals(0f, LensPhysics.refraction(0f, 1f), eps)
-        assertEquals(10f, LensPhysics.refraction(1f, 0f), eps)
-        assertEquals(16f, LensPhysics.refraction(1f, 1f), eps)
-        assertEquals(0f, LensPhysics.refraction(1f, 1f, reduceMotion = true), eps)
-        assertEquals(0.12f, LensPhysics.dispersion(1f), eps)
-        assertEquals(0.3f, LensPhysics.rimStrength(0f), eps)
-        assertEquals(1f, LensPhysics.rimStrength(1f), eps)
+    fun pullingPastTheEndsIsSmallAndBounded() {
+        assertEquals(45f, LensPhysics.clampLens(30f, 100f, 4), eps)
+        assertEquals(42f, LensPhysics.clampLens(-999f, 100f, 4), eps)
+        assertEquals(358f, LensPhysics.clampLens(999f, 100f, 4), eps)
     }
 
     @Test
-    fun capsuleSdfAndBend() {
-        // Capsule 200 x 60: centre is 30 deep, rim is 0, outside is positive.
-        assertEquals(-30f, LensPhysics.capsuleSdf(0f, 0f, 100f, 30f), eps)
-        assertEquals(0f, LensPhysics.capsuleSdf(0f, 30f, 100f, 30f), eps)
-        assertEquals(0f, LensPhysics.capsuleSdf(100f, 0f, 100f, 30f), eps)
-        assertEquals(10f, LensPhysics.capsuleSdf(110f, 0f, 100f, 30f), eps)
-        assertTrue(LensPhysics.capsuleSdf(95f, 25f, 100f, 30f) > 0f) // rounded corner is outside
-        assertEquals(1f, LensPhysics.edgeBend(0f), eps)
-        assertEquals(0.25f, LensPhysics.edgeBend(0.5f), eps)
-        assertEquals(0f, LensPhysics.edgeBend(1f), eps)
+    fun onlyATripToAnotherTabIsTravel() {
+        assertFalse(LensPhysics.isTravel(50f, 50f, 100f))
+        assertFalse(LensPhysics.isTravel(50f, 99f, 100f))
+        assertTrue(LensPhysics.isTravel(50f, 150f, 100f))
+        assertTrue(LensPhysics.isTravel(350f, 50f, 100f))
+    }
+
+    @Test
+    fun barSwellsOnlyWhilePressedAndNeverWithReduceMotion() {
+        assertEquals(1f, LensPhysics.barScale(0f), eps)
+        assertEquals(1.04f, LensPhysics.barScale(1f), eps)
+        assertEquals(1f, LensPhysics.barScale(1f, reduceMotion = true), eps)
+    }
+
+    @Test
+    fun springStiffnessFromResponse() {
+        assertEquals(584f, LensPhysics.stiffness(LensPhysics.SETTLE_RESPONSE), 1f)
+        assertEquals(541.5f, LensPhysics.stiffness(LensPhysics.BAR_BOUNCE_RESPONSE), 1f)
+    }
+
+    @Test
+    fun capsuleDistance() {
+        val rect = Box2(0f, 0f, 200f, 60f)
+        assertEquals(-30f, LensPhysics.capsuleSdf(100f, 30f, rect), eps)
+        assertEquals(0f, LensPhysics.capsuleSdf(100f, 60f, rect), eps)
+        assertEquals(0f, LensPhysics.capsuleSdf(200f, 30f, rect), eps)
+        assertEquals(10f, LensPhysics.capsuleSdf(210f, 30f, rect), eps)
+        assertTrue(LensPhysics.capsuleSdf(195f, 55f, rect) > 0f)
+    }
+
+    @Test
+    fun refractionIsZeroAtTheRimAndCapped() {
+        assertEquals(0f, LensPhysics.refractionShift(0f), eps)
+        assertEquals(2f, LensPhysics.refractionShift(4f), eps)
+        assertEquals(3.67f, LensPhysics.refractionShift(30f), eps)
+    }
+
+    @Test
+    fun barEdgeBendsInwardsInsideTheLens() {
+        val bar = Box2(0f, 0f, 370f, 64f)
+        val lens = Box2(150f, -4f, 102f, 72f)
+        val pieces = LensPhysics.bentOutline(lens, bar)
+        assertEquals(2, pieces.size)
+        val top = pieces.flatten().filter { kotlin.math.abs(it.x - lens.midX) < 2f && it.y < 32f }
+        assertTrue(top.isNotEmpty())
+        // The bar's top edge is at y = 0; seen through the lens it sits lower.
+        assertTrue(top.all { it.y > 1f && it.y < 8f })
+    }
+
+    @Test
+    fun noBentEdgeWhenTheLensIsInsideTheBar() {
+        val bar = Box2(0f, 0f, 370f, 64f)
+        assertTrue(LensPhysics.bentOutline(Box2(150f, 12f, 90f, 40f), bar).isEmpty())
     }
 
     @Test

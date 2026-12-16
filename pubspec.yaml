@@ -1,6 +1,6 @@
 name: jk_bottom_navigation
-description: "Native floating bottom tab bar with a draggable glass lens: SwiftUI Liquid Glass on iOS, Jetpack Compose with AGSL refraction on Android."
-version: 1.0.5
+description: "Native floating bottom tab bar with a draggable glass lens: SwiftUI on iOS, Jetpack Compose on Android, with real refraction."
+version: 1.0.6
 repository: https://github.com/juncook/jk_bottom_navigation
 issue_tracker: https://github.com/juncook/jk_bottom_navigation/issues
 topics:
@@ -19,7 +19,7 @@ screenshots:
     path: screenshots/ios_3_dark.png
   - description: "Android: lens at rest"
     path: screenshots/android_1_normal.png
-  - description: "Android: lens held between two tabs, with refraction and dispersion"
+  - description: "Android: lens held and dragged between two tabs"
     path: screenshots/android_2_drag.png
   - description: "Android: dark mode, lens held"
     path: screenshots/android_3_dark.png
@@ -38,6 +38,8 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
 flutter:
+  shaders:
+    - shaders/lens_refraction.frag
   # This section identifies this Flutter project as a plugin project.
   # The 'pluginClass' specifies the class (in Java, Kotlin, Swift, Objective-C, etc.)
   # which should be registered in the plugin registry. This is required for
