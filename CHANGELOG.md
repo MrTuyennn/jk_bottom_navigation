@@ -1,3 +1,13 @@
+## 1.1.0
+
+* iOS: the bar is now the system `UITabBar` (Liquid Glass and its lens on iOS 26, the standard bar before that), based on `CNTabBar` from cupertino_native (BSD 3-Clause, see LICENSE). The plugin's own iOS lens and refraction are removed.
+* Android: keeps the draggable glass lens. The lens now bends the frosted page, so the content under the bar can no longer be read through it.
+* The bar is controlled on both platforms: if `onTap` does not change `currentIndex`, it goes back to it.
+* `NativeTabBar.height` is now `double?`. On iOS, `null` uses the system bar's height, and the extra space around the bar is gone.
+* `onPreview` and `changePageWhileDragging` only work on Android.
+* `lensColor` on iOS is the selection indicator before iOS 26.
+* Fix: the search button on iOS is a separate round bar, and tapping it keeps the selected tab.
+
 ## 1.0.6
 
 * New glass lens on iOS and Android: appears on touch, follows the finger, glides between tabs.

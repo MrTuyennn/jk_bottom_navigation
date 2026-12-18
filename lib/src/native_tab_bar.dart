@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,23 +13,28 @@ import 'native_tab_item.dart';
 /// The platform view type registered by the native side.
 const String kNativeTabBarViewType = 'jk_bottom_navigation';
 
-/// Transparent space the native views keep above the bar, so the held lens can
-/// lift over the bar's top edge. The widget is `height + kNativeTabBarLiftHeadroom` tall.
+/// Android only: transparent space the native view keeps above the bar, so the held lens can lift
+/// over the bar's top edge. On Android the widget is `height + kNativeTabBarLiftHeadroom` tall.
 const double kNativeTabBarLiftHeadroom = 10;
 
-// The native views reach this far past the bar's sides and bottom, without taking layout space,
-// so the held lens (taller and wider than the bar) and the bar's swell are not cut off.
+// Android only: the native view reaches this far past the bar's sides and bottom, without taking
+// layout space, so the held lens (taller and wider than the bar) and the bar's swell are not cut off.
 const double _kSideRoom = 20;
 const double _kBottomRoom = 12;
 
 /// Prefix of the per-view method channel (`<prefix><viewId>`).
 const String kNativeTabBarChannelPrefix = 'jk_bottom_navigation_';
 
-/// A floating, native "lens" tab bar.
+/// A floating, native tab bar.
 ///
-/// * iOS: SwiftUI (Liquid Glass on iOS 26, material blur before that).
-/// * Android: Jetpack Compose (Material 3).
+/// * iOS: the system `UITabBar`, so Liquid Glass on iOS 26 and the standard bar before that.
+/// * Android: Jetpack Compose (Material 3) with a draggable glass lens, like the one the iOS 26
+///   system bar has when you press and drag.
 /// * Other platforms: Flutter's [NavigationBar].
+///
+/// Float it over the content, so the glass has something to show, and leave room at the bottom
+/// of your lists. The widget is controlled: if [onTap] does not change [currentIndex] (for
+/// example a tab that needs a login), the native bar goes back to [currentIndex].
 class NativeTabBar extends StatefulWidget {
   /// Creates a native tab bar.
   const NativeTabBar({
@@ -44,7 +50,7 @@ class NativeTabBar extends StatefulWidget {
     this.lensColor,
     this.textStyle,
     this.brightness,
-    this.height = 64,
+    this.height,
   }) : assert(
          items.length >= 2 && items.length <= 5,
          'NativeTabBar needs between 2 and 5 items',
@@ -63,14 +69,16 @@ class NativeTabBar extends StatefulWidget {
   /// A tab was committed: tapped, or released after dragging the lens.
   final ValueChanged<int> onTap;
 
-  /// The lens is being dragged over a tab (not committed yet).
+  /// The lens is being dragged over a tab (not committed yet). Android only: on iOS the system bar
+  /// draws its own lens and reports the tab when the finger lifts.
   final ValueChanged<int>? onPreview;
 
   /// When `true`, [onTap] fires as soon as the lens crosses into a new tab
-  /// while dragging, instead of only on release.
+  /// while dragging, instead of only on release. Android only.
   final bool changePageWhileDragging;
 
-  /// Shows a separate round search button on the trailing side.
+  /// Shows a separate round search button on the trailing side. On iOS it is a second tab bar
+  /// with one item, next to the main one; on Android it is a round glass button.
   final bool showSearchButton;
 
   /// Called when the search button is tapped.
@@ -79,14 +87,14 @@ class NativeTabBar extends StatefulWidget {
   /// Tint of the selected tab / lens. Defaults to the platform accent.
   final Color? accentColor;
 
-  /// Fill of the lens, used with its own alpha. Defaults to a light tint of
-  /// [accentColor].
+  /// Fill of the lens, used with its own alpha. Defaults to a light tint of [accentColor]. On iOS it
+  /// is the selection indicator colour before iOS 26; iOS 26 draws its own glass.
   final Color? lensColor;
 
   /// Style of the tab labels. Only `fontSize`, `fontWeight`, `fontStyle`
   /// (italic), `letterSpacing` and `fontFamily` are used; unset fields keep the
-  /// platform default (semibold, 10 pt on iOS / 11 sp on Android). The colour
-  /// always comes from the bar (base colour and [accentColor]).
+  /// platform default. The colour always comes from the bar (base colour and
+  /// [accentColor]).
   ///
   /// [TextStyle.fontFamily] must name a font installed on the platform (iOS:
   /// a font family / PostScript name; Android: `sans-serif`, `serif`,
@@ -101,9 +109,10 @@ class NativeTabBar extends StatefulWidget {
   /// the system setting.
   final Brightness? brightness;
 
-  /// Height of the bar. On iOS / Android the widget adds
+  /// Height of the bar. On iOS, `null` uses the height UIKit reports for the system bar (64 until
+  /// it is known). On Android and elsewhere, `null` means 64, and on Android the widget adds
   /// [kNativeTabBarLiftHeadroom] of transparent space above it for the lens lift.
-  final double height;
+  final double? height;
 
   @override
   State<NativeTabBar> createState() => _NativeTabBarState();
@@ -111,6 +120,13 @@ class NativeTabBar extends StatefulWidget {
 
 class _NativeTabBarState extends State<NativeTabBar> {
   MethodChannel? _channel;
+
+  /// The tab the native bar shows. It differs from `widget.currentIndex` right after a tap that
+  /// the app did not accept.
+  late int _nativeIndex = widget.currentIndex;
+
+  /// iOS: the height UIKit reports for the system tab bar.
+  double? _intrinsicHeight;
 
   /// Android: where the bar and the lens are, as reported by the native view.
   final ValueNotifier<LensFrame?> _lensFrame = ValueNotifier<LensFrame?>(null);
@@ -292,13 +308,48 @@ class _NativeTabBarState extends State<NativeTabBar> {
       channel.invokeMethod<void>('setBrightness', _dark);
     }
     if (_backdropFailed) channel.invokeMethod<void>('setBackdrop', false);
+    if (widget.currentIndex != _nativeIndex) _reconcileIndex();
+    if (defaultTargetPlatform == TargetPlatform.iOS) _requestIntrinsicHeight();
+  }
+
+  /// iOS: asks UIKit how tall the system tab bar wants to be.
+  Future<void> _requestIntrinsicHeight() async {
+    final MethodChannel? channel = _channel;
+    if (channel == null || widget.height != null) return;
+    try {
+      final Map<Object?, Object?>? size = await channel
+          .invokeMethod<Map<Object?, Object?>>('getIntrinsicSize');
+      final double? h = (size?['height'] as num?)?.toDouble();
+      if (!mounted || _channel != channel || h == null || h <= 0) return;
+      if (h != _intrinsicHeight) setState(() => _intrinsicHeight = h);
+    } on PlatformException catch (error) {
+      debugPrint('NativeTabBar.getIntrinsicSize failed: $error');
+    } on MissingPluginException {
+      // No native view behind this channel (tests).
+    }
+  }
+
+  /// Puts the native bar back on `widget.currentIndex` when it shows another tab.
+  void _reconcileIndex() {
+    if (_channel == null || _nativeIndex == widget.currentIndex) return;
+    _nativeIndex = widget.currentIndex;
+    _channel!.invokeMethod<void>('setIndex', widget.currentIndex);
   }
 
   Future<Object?> _handleCall(MethodCall call) async {
     if (!mounted) return null;
     switch (call.method) {
       case 'onTap':
-        widget.onTap(call.arguments as int);
+        final int index = call.arguments as int;
+        _nativeIndex = index;
+        widget.onTap(index);
+        // If onTap kept `currentIndex`, the native bar still shows the tapped tab: put it back
+        // once the frame that carries the app's answer is done.
+        SchedulerBinding.instance
+          ..addPostFrameCallback((_) {
+            if (mounted) _reconcileIndex();
+          })
+          ..scheduleFrame();
       case 'onPreview':
         widget.onPreview?.call(call.arguments as int);
       case 'onSearchTap':
@@ -337,9 +388,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
         _syncIcons();
       }
     }
-    if (oldWidget.currentIndex != widget.currentIndex) {
-      channel.invokeMethod<void>('setIndex', widget.currentIndex);
-    }
+    _reconcileIndex();
     if (oldWidget.accentColor != widget.accentColor) {
       channel.invokeMethod<void>('setAccent', widget.accentColor?.toARGB32());
     }
@@ -396,61 +445,53 @@ class _NativeTabBarState extends State<NativeTabBar> {
     final Widget child = native && !_iconsReady
         ? const SizedBox.shrink()
         : switch (defaultTargetPlatform) {
-      TargetPlatform.iOS => Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          Positioned(
-            left: -_kSideRoom,
-            right: -_kSideRoom,
-            top: 0,
-            bottom: -_kBottomRoom,
-            child: UiKitView(
+            TargetPlatform.iOS => UiKitView(
               viewType: kNativeTabBarViewType,
               creationParams: _creationParams,
               creationParamsCodec: const StandardMessageCodec(),
               gestureRecognizers: _gestureRecognizers,
               onPlatformViewCreated: _onPlatformViewCreated,
             ),
-          ),
-        ],
-      ),
-      TargetPlatform.android => Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          Positioned(
-            left: -_kSideRoom,
-            right: -_kSideRoom,
-            top: 0,
-            bottom: -_kBottomRoom,
-            child: Stack(
-              fit: StackFit.expand,
+            TargetPlatform.android => Stack(
+              clipBehavior: Clip.none,
               children: <Widget>[
-                // Below the platform view: it filters the page, not the bar.
-                if (_lensProgram case final ui.FragmentProgram program)
-                  LensBackdrop(
-                    key: const ValueKey<String>('lens-backdrop'),
-                    program: program,
-                    frame: _lensFrame,
+                Positioned(
+                  left: -_kSideRoom,
+                  right: -_kSideRoom,
+                  top: 0,
+                  bottom: -_kBottomRoom,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      // Below the platform view: it filters the page, not the bar.
+                      if (_lensProgram case final ui.FragmentProgram program)
+                        LensBackdrop(
+                          key: const ValueKey<String>('lens-backdrop'),
+                          program: program,
+                          frame: _lensFrame,
+                        ),
+                      AndroidView(
+                        key: const ValueKey<String>('lens-view'),
+                        viewType: kNativeTabBarViewType,
+                        creationParams: _creationParams,
+                        creationParamsCodec: const StandardMessageCodec(),
+                        gestureRecognizers: _gestureRecognizers,
+                        onPlatformViewCreated: _onPlatformViewCreated,
+                      ),
+                    ],
                   ),
-                AndroidView(
-                  key: const ValueKey<String>('lens-view'),
-                  viewType: kNativeTabBarViewType,
-                  creationParams: _creationParams,
-                  creationParamsCodec: const StandardMessageCodec(),
-                  gestureRecognizers: _gestureRecognizers,
-                  onPlatformViewCreated: _onPlatformViewCreated,
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-      _ => _FallbackNavigationBar(bar: widget),
+            _ => _FallbackNavigationBar(bar: widget),
+          };
+    final double height = switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => widget.height ?? _intrinsicHeight ?? 64,
+      TargetPlatform.android =>
+        (widget.height ?? 64) + kNativeTabBarLiftHeadroom,
+      _ => widget.height ?? 64,
     };
-    return SizedBox(
-      height: widget.height + (native ? kNativeTabBarLiftHeadroom : 0),
-      child: child,
-    );
+    return SizedBox(height: height, child: child);
   }
 }
 
@@ -478,7 +519,7 @@ class _FallbackNavigationBar extends StatelessWidget {
       children: <Widget>[
         Expanded(
           child: NavigationBar(
-            height: bar.height,
+            height: bar.height ?? 64,
             selectedIndex: bar.currentIndex,
             indicatorColor:
                 bar.lensColor ?? bar.accentColor?.withValues(alpha: 0.2),

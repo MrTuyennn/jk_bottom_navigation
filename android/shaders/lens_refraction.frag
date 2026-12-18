@@ -11,7 +11,10 @@ uniform sampler2D u_input;
 
 out vec4 frag_color;
 
+// The input is the frosted page, which only exists inside the lens (the filter's clip), so reads
+// are kept inside it: outside they would be transparent black.
 vec3 page(vec2 p) {
+  p = clamp(p, u_lens.xy + 1.0, u_lens.xy + u_lens.zw - 1.0);
   return texture(u_input, clamp(p / u_size, vec2(0.0), vec2(1.0))).rgb;
 }
 

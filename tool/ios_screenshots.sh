@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Captures iOS simulator frames while LensScreenshotUITests drives the lens.
+# Captures iOS simulator frames while NativeTabBarUITests drives the tab bar.
 # Usage: tool/ios_screenshots.sh <simulator-udid> <light|dark> <out-dir>
 set -euo pipefail
 SIM="$1"; MODE="$2"; OUT="$3"

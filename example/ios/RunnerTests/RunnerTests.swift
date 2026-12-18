@@ -1,120 +1,230 @@
 import CoreGraphics
-import Metal
+import Flutter
 import Testing
+import UIKit
 
 @testable import jk_bottom_navigation
 
-/// Unit tests for the lens formulas (mirrors LensPhysicsTest.kt on Android).
-struct LensPhysicsTests {
-  private func close(_ a: CGFloat, _ b: CGFloat, tolerance: CGFloat = 1e-4) -> Bool { abs(a - b) < tolerance }
+/// A messenger that goes nowhere: the platform view is driven through `handle(_:result:)` directly.
+private final class NullMessenger: NSObject, FlutterBinaryMessenger {
+  func send(onChannel channel: String, message: Data?) {}
+  func send(onChannel channel: String, message: Data?, binaryReply callback: FlutterBinaryReply? = nil) {}
+  func setMessageHandlerOnChannel(
+    _ channel: String, binaryMessageHandler handler: FlutterBinaryMessageHandler? = nil
+  ) -> FlutterBinaryMessengerConnection { 0 }
+  func cleanUpConnection(_ connection: FlutterBinaryMessengerConnection) {}
+}
 
+@MainActor
+struct NativeTabBarTests {
+  private let messenger = NullMessenger()
 
-  /// The shader is compiled from source at runtime; a typo would silently fall back to drawn streaks.
-  @MainActor @Test func refractionShaderCompiles() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
-    let library = try device.makeLibrary(source: LensRefractionRenderer.source, options: nil)
-    #expect(library.makeFunction(name: "lens_vertex") != nil)
-    #expect(library.makeFunction(name: "lens_fragment") != nil)
-  }
-
-  @Test func lensSizes() {
-    // Reference video (3 px = 1 pt): tab spacing 69.7, bar 67.3.
-    let rest = LensPhysics.lensSize(tabWidth: 69.7, barHeight: 67.3, held: false)
-    #expect(abs(rest.width - 89.3) < 1 && abs(rest.height - 57.3) < 1)
-    let held = LensPhysics.lensSize(tabWidth: 69.7, barHeight: 67.3, held: true)
-    #expect(abs(held.width - 101.7) < 1 && abs(held.height - 75.3) < 1)
-  }
-
-  @Test func lensDoesNotStretchWithSpeed() {
-    // Same size however fast the finger moves: `lensSize` has no velocity input at all.
-    #expect(LensPhysics.lensSize(tabWidth: 70, barHeight: 64, held: true)
-      == LensPhysics.lensSize(tabWidth: 70, barHeight: 64, held: true))
-  }
-
-  @Test func magnificationRunsFromOneToTheHeldValue() {
-    #expect(close(LensPhysics.magnification(hold: 0), 1))
-    #expect(close(LensPhysics.magnification(hold: 1), 1.22))
-    #expect(close(LensPhysics.magnification(hold: 0.5), 1.11))
-    #expect(close(LensPhysics.magnification(hold: 3), 1.22))
-    #expect(close(LensPhysics.magnification(hold: 1, reduceMotion: true), 1))
-  }
-
-  @Test func geometry() {
-    #expect(close(LensPhysics.center(of: 0, tabWidth: 100), 50))
-    #expect(close(LensPhysics.center(of: 2, tabWidth: 100), 250))
-    #expect(close(LensPhysics.clampLens(x: 120, tabWidth: 100, count: 4), 120))
-    #expect(LensPhysics.index(at: -5, tabWidth: 100, count: 4) == 0)
-    #expect(LensPhysics.index(at: 150, tabWidth: 100, count: 4) == 1)
-    #expect(LensPhysics.index(at: 400, tabWidth: 100, count: 4) == 3)
-  }
-
-  @Test func pullingPastTheEndsIsSmallAndBounded() {
-    #expect(close(LensPhysics.clampLens(x: 40, tabWidth: 100, count: 4), 47.5))
-    #expect(close(LensPhysics.clampLens(x: -999, tabWidth: 100, count: 4), 50 - 8))
-    #expect(close(LensPhysics.clampLens(x: 999, tabWidth: 100, count: 4), 350 + 8))
-  }
-
-  @Test func refractionIsZeroAtTheRimAndCapped() {
-    #expect(close(LensPhysics.refractionShift(depth: 0), 0))
-    #expect(close(LensPhysics.refractionShift(depth: 4), 2))
-    #expect(close(LensPhysics.refractionShift(depth: 7.34), 3.67))
-    #expect(close(LensPhysics.refractionShift(depth: 40), 3.67))
-  }
-
-  @Test func rimAndDispersion() {
-    #expect(close(LensPhysics.rimStrength(holdProgress: 0), 0))
-    #expect(close(LensPhysics.rimStrength(holdProgress: 1), 1))
-    #expect(close(LensPhysics.endBand, LensPhysics.refractionMaxShift / LensPhysics.refractionSlope, tolerance: 0.1))
-    #expect(LensPhysics.endStretch > 1)
-    #expect(LensPhysics.dispersionOffset < LensPhysics.endBand)
-  }
-
-  @Test func barEdgeDipsAboutFourPointsInsideTheLens() {
-    // Bar 67.3 tall; held lens in the middle of it, 9 pt taller, so its rim is 4.5 pt outside the bar.
-    let bar = CGRect(x: 0, y: 0, width: 307, height: 67.3)
-    let lens = CGRect(x: 100, y: -4.5, width: 110, height: 76.3)
-    let pieces = LensPhysics.bentOutline(lens: lens, bar: bar)
-    #expect(!pieces.isEmpty)
-    let top = pieces.flatMap { $0 }.filter { abs($0.x - 155) < 1 && $0.y < bar.midY }
-    #expect(!top.isEmpty)
-    for p in top {
-      // Plain edge at y = 0; seen through the lens it sits about 4 pt lower.
-      #expect(p.y > 2.5 && p.y < 6.5)
+  private func tabs(_ count: Int = 3) -> [[String: Any]] {
+    (0..<count).map { i in
+      ["title": "Tab \(i)", "iosSymbol": ["house.fill", "person.crop.circle", "gearshape.fill", "star", "bell"][i % 5]]
     }
   }
 
-  @Test func noBentEdgeWhenTheLensIsInsideTheBar() {
-    let bar = CGRect(x: 0, y: 0, width: 307, height: 67.3)
-    #expect(LensPhysics.bentOutline(lens: CGRect(x: 100, y: 5, width: 90, height: 57), bar: bar).isEmpty)
+  private func make(
+    count: Int = 3, selected: Int = 0, search: Bool = false, extra: [String: Any] = [:]
+  ) -> NativeTabBarPlatformView {
+    var params: [String: Any] = [
+      "items": tabs(count), "index": selected, "showSearchButton": search, "dark": false,
+    ]
+    params.merge(extra) { _, new in new }
+    let view = NativeTabBarPlatformView(
+      frame: CGRect(x: 0, y: 0, width: 400, height: 83), viewId: 1, params: params, messenger: messenger)
+    view.view().layoutIfNeeded()
+    return view
   }
 
-  @Test func capsuleDistance() {
-    let r = CGRect(x: 0, y: 0, width: 100, height: 40)
-    #expect(close(LensPhysics.capsuleSDF(CGPoint(x: 50, y: 20), in: r), -20))
-    #expect(close(LensPhysics.capsuleSDF(CGPoint(x: 50, y: 0), in: r), 0))
-    #expect(close(LensPhysics.capsuleSDF(CGPoint(x: 110, y: 20), in: r), 10))
+  @discardableResult
+  private func call(_ view: NativeTabBarPlatformView, _ method: String, _ args: Any? = nil) -> Any? {
+    var out: Any?
+    view.handle(FlutterMethodCall(methodName: method, arguments: args)) { out = $0 }
+    view.view().layoutIfNeeded()
+    return out
   }
 
-  @Test func onlyATripToAnotherTabIsTravel() {
-    #expect(!LensPhysics.isTravel(from: 50, to: 50, tabWidth: 100))
-    #expect(!LensPhysics.isTravel(from: 50, to: 95, tabWidth: 100))
-    #expect(LensPhysics.isTravel(from: 50, to: 150, tabWidth: 100))
-    #expect(LensPhysics.isTravel(from: 350, to: 50, tabWidth: 100))
+  private func selected(_ bar: UITabBar?) -> Int? {
+    guard let bar, let item = bar.selectedItem else { return nil }
+    return bar.items?.firstIndex(of: item)
   }
 
-  @Test func barSwellsOnlyWhilePressedAndNeverWithReduceMotion() {
-    #expect(close(LensPhysics.barScale(pressed: false), 1))
-    #expect(close(LensPhysics.barScale(pressed: true), 1.04))
-    #expect(close(LensPhysics.barScale(pressed: true, reduceMotion: true), 1))
+  // MARK: Selection
+
+  @Test func selectsTheGivenTabAndIgnoresBadIndexes() {
+    let view = make(selected: 2)
+    #expect(view.tabBar?.items?.count == 3)
+    #expect(selected(view.tabBar) == 2)
+    call(view, "setIndex", 1)
+    #expect(selected(view.tabBar) == 1)
+    // Out of range or negative: no crash and the selection stays.
+    call(view, "setIndex", -1)
+    call(view, "setIndex", 3)
+    #expect(selected(view.tabBar) == 1)
   }
 
-  @Test func tapSlop() {
-    #expect(LensPhysics.isTap(movement: 7.9))
-    #expect(!LensPhysics.isTap(movement: 8))
+  @Test func outOfRangeCreationIndexSelectsNothing() {
+    #expect(selected(make(selected: -3).tabBar) == nil)
+    #expect(selected(make(selected: 99, search: true).tabBar) == nil)
   }
 
-  @Test func argbColorParsing() {
+  @Test func tappingATabReportsItsIndex() throws {
+    let view = make(selected: 0)
+    let bar = try #require(view.tabBar)
+    view.tabBar(bar, didSelect: bar.items![2])
+    #expect(view.selectedIndex == 2)
+  }
+
+  // MARK: Search button
+
+  @Test func searchButtonIsASecondBarThatNeverKeepsTheSelection() throws {
+    let view = make(selected: 1, search: true)
+    let tabBar = try #require(view.tabBar), search = try #require(view.searchBar)
+    #expect(search.items?.count == 1)
+    // The search bar is as wide as the round glass plus its two insets on iOS 26, else one tab's share.
+    if #available(iOS 26, *), Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool != true {
+      #expect(abs(search.frame.width - 102) < 0.5)
+      #expect(abs(tabBar.frame.maxX - search.frame.minX - 32) < 0.5)
+    } else {
+      #expect(abs(search.frame.width - 100) < 0.5)
+      #expect(abs(search.frame.minX - tabBar.frame.maxX - 8) < 0.5)
+    }
+    #expect(tabBar.frame.minY == search.frame.minY && tabBar.frame.height == search.frame.height)
+    // Tapping it keeps the tab selection and the search bar clear.
+    search.selectedItem = search.items![0]
+    view.tabBar(search, didSelect: search.items![0])
+    #expect(selected(view.tabBar) == 1)
+    #expect(search.selectedItem == nil)
+  }
+
+  @Test func togglingTheSearchButtonKeepsItemsSelectionAndStyle() throws {
+    let view = make(selected: 2, extra: ["accentColor": 0xFF336699 as Int64])
+    #expect(view.searchBar == nil)
+    call(view, "setOptions", ["showSearchButton": true, "changePageWhileDragging": false])
+    #expect(view.searchBar != nil)
+    for bar in [try #require(view.tabBar), try #require(view.searchBar)] {
+      #expect(bar.tintColor == TabBarModel.color(0xFF336699 as Int64))
+    }
+    #expect(selected(view.tabBar) == 2 && view.tabBar?.items?.count == 3)
+    call(view, "setOptions", ["showSearchButton": false])
+    #expect(view.searchBar == nil)
+    #expect(selected(view.tabBar) == 2)
+    #expect(view.tabBar?.tintColor == TabBarModel.color(0xFF336699 as Int64))
+  }
+
+  // MARK: Items, badge
+
+  @Test func updateItemsRebuildsAndClampsTheSelection() {
+    let view = make(count: 5, selected: 4, search: true)
+    call(view, "updateItems", tabs(2))
+    #expect(view.tabBar?.items?.count == 2)
+    #expect(selected(view.tabBar) == 1)
+    #expect(view.searchBar != nil)
+  }
+
+  @Test func badgeShowsLikeTheSystemBadge() {
+    let view = make()
+    call(view, "setBadge", ["index": 0, "value": 3])
+    #expect(view.tabBar?.items?[0].badgeValue == "3")
+    call(view, "setBadge", ["index": 0, "value": 120])
+    #expect(view.tabBar?.items?[0].badgeValue == "99+")
+    call(view, "setBadge", ["index": 0, "value": NSNull()])
+    #expect(view.tabBar?.items?[0].badgeValue == nil)
+    call(view, "setBadge", ["index": 9, "value": 1])  // out of range: ignored
+    #expect(view.tabBar?.items?.compactMap(\.badgeValue).isEmpty == true)
+  }
+
+  @Test func tabItemBadgeTextAndIconFallback() {
+    #expect(TabItem(map: ["title": "A", "badge": 0]).badgeText == nil)
+    #expect(TabItem(map: ["title": "A", "badge": 100]).badgeText == "99+")
+    // A symbol this iOS does not know still gets an icon.
+    #expect(TabItem(map: ["title": "A", "iosSymbol": "no.such.symbol.exists"]).image != nil)
+    #expect(TabItem(map: ["title": "A"]).image != nil)
+  }
+
+  // MARK: Style
+
+  @Test func appearanceIsGlassAndSetOnBothStates() throws {
+    let view = make(search: true)
+    for bar in [try #require(view.tabBar), try #require(view.searchBar)] {
+      #expect(bar.scrollEdgeAppearance != nil)
+      // The default background is the system glass / blur: no colour of ours.
+      #expect(bar.standardAppearance.backgroundColor == nil)
+    }
+  }
+
+  @Test func accentAndLensColorApplyAndSurviveARebuild() throws {
+    let view = make()
+    call(view, "setAccent", 0xFFFF0000 as Int64)
+    #expect(view.tabBar?.tintColor == TabBarModel.color(0xFFFF0000 as Int64))
+    call(view, "setLensColor", 0x40112233 as Int64)
+    let bar = try #require(view.tabBar)
+    #expect(bar.standardAppearance.selectionIndicatorTintColor == TabBarModel.color(0x40112233 as Int64))
+    call(view, "updateItems", tabs(4))
+    #expect(view.tabBar?.tintColor == TabBarModel.color(0xFFFF0000 as Int64))
+    #expect(
+      view.tabBar?.standardAppearance.selectionIndicatorTintColor == TabBarModel.color(0x40112233 as Int64))
+    call(view, "setAccent", NSNull())
+    #expect(view.tabBar?.tintColor != TabBarModel.color(0xFFFF0000 as Int64))
+  }
+
+  @Test func textStyleReachesEveryLayout() throws {
+    let view = make()
+    let systemFont = view.tabBar?.standardAppearance.stackedLayoutAppearance.normal.titleTextAttributes[.font]
+    call(view, "setTextStyle", ["fontSize": 12.0, "fontWeight": 700, "letterSpacing": 0.5])
+    let appearance = try #require(view.tabBar?.standardAppearance)
+    for layout in [
+      appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
+      appearance.compactInlineLayoutAppearance,
+    ] {
+      for state in [layout.normal, layout.selected] {
+        let font = try #require(state.titleTextAttributes[.font] as? UIFont)
+        #expect(font.pointSize == 12)
+        #expect(state.titleTextAttributes[.kern] as? CGFloat == 0.5)
+      }
+    }
+    // No style: back to what the system uses.
+    call(view, "setTextStyle", NSNull())
+    let after = view.tabBar?.standardAppearance.stackedLayoutAppearance.normal.titleTextAttributes[.font]
+    #expect((after as? UIFont)?.pointSize == (systemFont as? UIFont)?.pointSize)
+  }
+
+  @Test func textStyleDefaultsWhenPartiallySet() {
+    #expect(TabTextStyle(nil).isDefault && TabTextStyle(nil).attributes == nil)
+    let style = TabTextStyle(["fontWeight": 500])
+    #expect(!style.isDefault)
+    #expect(style.font.pointSize == 10)
+  }
+
+  @Test func brightnessOverridesTheSystemStyle() {
+    let view = make()
+    call(view, "setBrightness", true)
+    #expect(view.view().overrideUserInterfaceStyle == .dark)
+    call(view, "setBrightness", false)
+    #expect(view.view().overrideUserInterfaceStyle == .light)
+  }
+
+  // MARK: Size, channel
+
+  @Test func intrinsicSizeIsTheSystemBarHeight() throws {
+    let view = make()
+    let size = try #require(call(view, "getIntrinsicSize") as? [String: Double])
+    #expect(size["height"]! > 40 && size["height"]! < 120)
+  }
+
+  @Test func unknownMethodIsNotImplemented() {
+    let view = make()
+    #expect((call(view, "nope") as AnyObject) === (FlutterMethodNotImplemented as AnyObject))
+  }
+
+  @Test func colorParsing() {
     #expect(TabBarModel.color(nil) == nil)
+    #expect(TabBarModel.color("x") == nil)
     #expect(TabBarModel.color(0xFF2196F3 as Int64) != nil)
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    TabBarModel.color(0x80FF0000 as Int64)?.getRed(&r, green: &g, blue: &b, alpha: &a)
+    #expect(abs(r - 1) < 0.01 && g == 0 && b == 0 && abs(a - 0.5) < 0.01)
   }
 }

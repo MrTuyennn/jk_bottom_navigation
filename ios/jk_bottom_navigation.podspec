@@ -4,10 +4,10 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'jk_bottom_navigation'
-  s.version          = '1.0.6'
-  s.summary          = 'Native lens-style bottom tab bar (SwiftUI).'
+  s.version          = '1.1.0'
+  s.summary          = 'Native floating bottom tab bar (system UITabBar).'
   s.description      = <<-DESC
-Native lens-style floating bottom tab bar rendered with SwiftUI (Liquid Glass on iOS 26).
+Native floating bottom tab bar: the system UITabBar, Liquid Glass on iOS 26.
                        DESC
   s.homepage         = 'https://github.com/juncook/jk_bottom_navigation'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }

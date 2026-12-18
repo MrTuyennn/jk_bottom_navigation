@@ -131,10 +131,12 @@ class _HomePageState extends State<HomePage> {
           textStyle: const TextStyle(fontSize: 10),
           showSearchButton: _showSearch,
           changePageWhileDragging: _changePageWhileDragging,
-          onTap: (int i) => setState(() {
-            _index = i;
-            _preview = null;
-          }),
+          onTap: (int i) {
+            setState(() {
+              _index = i;
+              _preview = null;
+            });
+          },
           onPreview: (int i) => setState(() => _preview = i),
           onSearchTap: () =>
               ScaffoldMessenger.of(context)

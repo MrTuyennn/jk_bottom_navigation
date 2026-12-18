@@ -40,9 +40,9 @@ class LensFrame {
 }
 
 /// Loads the refraction shader, once per isolate.
-Future<ui.FragmentProgram> loadLensProgram() => _program ??=
-    ui.FragmentProgram.fromAsset(
-      'packages/jk_bottom_navigation/shaders/lens_refraction.frag',
+Future<ui.FragmentProgram> loadLensProgram() =>
+    _program ??= ui.FragmentProgram.fromAsset(
+      'packages/jk_bottom_navigation/android/shaders/lens_refraction.frag',
     );
 Future<ui.FragmentProgram>? _program;
 
@@ -195,7 +195,16 @@ class _RenderLensBackdrop extends RenderBox {
       (PaintingContext context, Offset offset) {
         final BackdropFilterLayer layer = _lens.layer ??= BackdropFilterLayer();
         layer
-          ..filter = ui.ImageFilter.shader(_shader)
+          // The lens bends the *frosted* page, the same blur as the bar, so the content under the
+          // bar cannot be read through it.
+          ..filter = ui.ImageFilter.compose(
+            outer: ui.ImageFilter.shader(_shader),
+            inner: ui.ImageFilter.blur(
+              sigmaX: _blurSigma,
+              sigmaY: _blurSigma,
+              tileMode: TileMode.clamp,
+            ),
+          )
           ..backdropKey = _key;
         context.pushLayer(layer, (PaintingContext _, Offset _) {}, offset);
       },

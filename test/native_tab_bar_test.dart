@@ -23,9 +23,13 @@ void main() {
   late int viewId;
   late Map<Object?, Object?> creationParams;
   late List<MethodCall> sent;
+  double? intrinsicHeight;
+
+  MethodChannel channel() => MethodChannel('jk_bottom_navigation_$viewId');
 
   setUp(() {
     sent = <MethodCall>[];
+    intrinsicHeight = null;
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
       MethodCall call,
     ) async {
@@ -36,6 +40,17 @@ void main() {
         creationParams = const StandardMessageCodec().decodeMessage(
           ByteData.sublistView(args['params']! as Uint8List),
         ) as Map<Object?, Object?>;
+        // Answer getIntrinsicSize from the first frame, as the native view does.
+        messenger.setMockMethodCallHandler(channel(), (MethodCall call) async {
+          if (call.method != 'getIntrinsicSize') {
+            sent.add(call);
+            return null;
+          }
+          final double? h = intrinsicHeight;
+          return h == null
+              ? null
+              : <String, Object?>{'width': 300.0, 'height': h};
+        });
       }
       return null;
     });
@@ -45,13 +60,8 @@ void main() {
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
   });
 
-  MethodChannel channel() => MethodChannel('jk_bottom_navigation_$viewId');
-
   void captureOutgoing() {
-    messenger.setMockMethodCallHandler(channel(), (MethodCall call) async {
-      sent.add(call);
-      return null;
-    });
+    sent.clear();
   }
 
   Future<void> nativeCalls(String method, [Object? args]) async {
@@ -67,6 +77,7 @@ void main() {
     Color? accent,
     TextStyle? textStyle,
     bool showSearch = false,
+    double? height,
     ValueChanged<int>? onTap,
     ValueChanged<int>? onPreview,
     VoidCallback? onSearchTap,
@@ -81,6 +92,7 @@ void main() {
           accentColor: accent,
           textStyle: textStyle,
           showSearchButton: showSearch,
+          height: height,
           onTap: onTap ?? (_) {},
           onPreview: onPreview,
           onSearchTap: onSearchTap,
@@ -99,11 +111,61 @@ void main() {
     expect(items, hasLength(3));
     expect((items[1]! as Map<Object?, Object?>)['badge'], 2);
     expect(find.byType(SizedBox), findsWidgets);
+    // No headroom or side room on iOS: the system bar draws inside its own bounds.
+    expect(tester.getSize(find.byType(NativeTabBar)).height, 64);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('iOS height follows the native intrinsic size unless given', (
+    WidgetTester tester,
+  ) async {
+    intrinsicHeight = 83;
+    await tester.pumpWidget(host());
+    await tester.pump();
+    expect(tester.getSize(find.byType(NativeTabBar)).height, 83);
+
+    await tester.pumpWidget(host(height: 70));
+    await tester.pump();
+    expect(tester.getSize(find.byType(NativeTabBar)).height, 70);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('a tap the app refuses puts the native bar back', (
+    WidgetTester tester,
+  ) async {
+    final List<int> taps = <int>[];
+    await tester.pumpWidget(host(index: 0, onTap: taps.add));
+    captureOutgoing();
+
+    await nativeCalls('onTap', 2); // the app keeps index 0
+    await tester.pump();
+    expect(taps, <int>[2]);
+    expect(sent.single.method, 'setIndex');
+    expect(sent.single.arguments, 0);
+
+    // A tap the app accepts is not undone.
+    sent.clear();
+    await nativeCalls('onTap', 1);
+    await tester.pumpWidget(host(index: 1, onTap: taps.add));
+    await tester.pump();
+    expect(sent, isEmpty);
+
+    // Tapping the tab that is already shown sends nothing back.
+    await nativeCalls('onTap', 1);
+    await tester.pump();
+    expect(sent, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Android: lens room around the bar and frost under it', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(host(index: 1));
+    expect(creationParams['index'], 1);
+    expect(creationParams['changePageWhileDragging'], false);
+    // The widget is the bar plus the headroom for the lifted lens.
     expect(
       tester.getSize(find.byType(NativeTabBar)).height,
       64 + kNativeTabBarLiftHeadroom,
     );
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('native callbacks reach Dart callbacks', (
     WidgetTester tester,
@@ -328,7 +390,10 @@ void main() {
         const NativeTabIcon.data(Icons.home),
         isNot(const NativeTabIcon.data(Icons.star)),
       );
-      expect(const NativeTabIcon.svgString(svg), const NativeTabIcon.svgString(svg));
+      expect(
+        const NativeTabIcon.svgString(svg),
+        const NativeTabIcon.svgString(svg),
+      );
       expect(
         const NativeTabIcon.svgAsset('a.svg', package: 'p'),
         const NativeTabIcon.svgAsset('a.svg', package: 'p'),
@@ -368,11 +433,16 @@ void main() {
       ];
 
       await tester.pumpWidget(
-        host(items: items(const IconDataHolder(NativeTabIcon.data(Icons.home)))),
+        host(
+          items: items(const IconDataHolder(NativeTabIcon.data(Icons.home))),
+        ),
       );
       // Nothing is created until the icons are rasterised.
       expect(find.byType(UiKitView), findsNothing);
-      await untilRasterised(tester, () => find.byType(UiKitView).evaluate().isNotEmpty);
+      await untilRasterised(
+        tester,
+        () => find.byType(UiKitView).evaluate().isNotEmpty,
+      );
       expect(find.byType(UiKitView), findsOneWidget);
 
       final List<Object?> sentItems = creationParams['items']! as List<Object?>;
@@ -389,7 +459,9 @@ void main() {
 
       captureOutgoing();
       await tester.pumpWidget(
-        host(items: items(const IconDataHolder(NativeTabIcon.data(Icons.star)))),
+        host(
+          items: items(const IconDataHolder(NativeTabIcon.data(Icons.star))),
+        ),
       );
       expect(sent, isEmpty, reason: 'waits for the new icon to rasterise');
       await untilRasterised(tester, () => sent.isNotEmpty);
